@@ -1,0 +1,44 @@
+import { NextResponse } from "next/server";
+import { sessionClient, verifiedContext } from "@/server/auth/session";
+
+// API handlers refresh their own sessions and return JSON errors.
+export async function proxy(request) {
+  const changes = [],
+    headers = new Headers();
+  let signedIn = false;
+  try {
+    const db = sessionClient(request.cookies, (updates, extra) => {
+      for (const cookie of updates) {
+        request.cookies.set(cookie.name, cookie.value);
+        changes.push(cookie);
+      }
+      for (const [key, value] of Object.entries(extra ?? {}))
+        headers.set(key, value);
+    });
+    await verifiedContext(db);
+    signedIn = true;
+  } catch {
+    // Fail closed without exposing SDK diagnostics.
+  }
+  const response =
+    signedIn || request.nextUrl.pathname === "/login"
+      ? NextResponse.next({ request })
+      : NextResponse.redirect(new URL("/login", request.url));
+  for (const { name, value, options } of changes)
+    response.cookies.set(name, value, options);
+  headers.forEach((value, key) => response.headers.set(key, value));
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
+}
+
+export const config = {
+  matcher: [
+    "/",
+    "/login",
+    "/accounts/:path*",
+    "/transactions/:path*",
+    "/analytics/:path*",
+    "/budgets/:path*",
+    "/settings/:path*",
+  ],
+};
