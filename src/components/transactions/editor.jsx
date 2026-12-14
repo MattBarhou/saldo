@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { AccountType } from "@/contracts/common";
 import { TransactionForm } from "./transaction-form";
 import { useLedger } from "./ledger";
-import { createAccount } from "./preview";
+
 import { displayDate, labels, money } from "./format";
 
 function RecordDialog({ trigger, title, children }) {
@@ -25,55 +25,96 @@ function RecordDialog({ trigger, title, children }) {
       <DialogContent className="sm:max-w-lg sm:p-6">
         <DialogTitle className="pr-10 text-lg">{title}</DialogTitle>
         <DialogDescription>
-          Preview only. Changes reset on reload.
+          All amounts are in Canadian dollars.
         </DialogDescription>
         {children(() => setOpen(false))}
       </DialogContent>
     </Dialog>
   );
 }
-function AccountForm({ done }) {
-  const { addAccount } = useLedger();
-  const [error, setError] = useState(false);
-  function submit(e) {
+function AccountForm({ done, account }) {
+  const { saveAccount } = useLedger();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(e) {
     e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const input = Object.fromEntries(form);
+    if (account) input.archived = form.has("archived");
+    setBusy(true);
     try {
-      addAccount(
-        createAccount(Object.fromEntries(new FormData(e.currentTarget))),
+      await saveAccount(input, account?.id);
+      toast.success(account ? "Account updated" : "Account created");
+      done();
+    } catch (err) {
+      setError(
+        err.issues
+          ? "Enter an account name."
+          : "Unable to save account. Check your connection and try again.",
       );
-    } catch {
-      setError(true);
-      return;
+      setBusy(false);
     }
-    toast.success("Account created");
-    done();
   }
   return (
     <form className="grid gap-4" onSubmit={submit}>
       <label>
         Account name
-        <Input required name="name" autoComplete="off" aria-invalid={error} />
-        {error && (
-          <span role="alert" className="text-destructive">
-            Enter an account name.
-          </span>
-        )}
+        <Input
+          required
+          name="name"
+          defaultValue={account?.name}
+          autoComplete="off"
+        />
       </label>
-      <label>
-        Type
-        <select name="type">
-          {AccountType.options.map((type) => (
-            <option key={type} value={type}>
-              {type.charAt(0).toUpperCase() + type.slice(1)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <Button>Create account</Button>
+      {account ? (
+        <label>
+          <input
+            type="checkbox"
+            name="archived"
+            defaultChecked={account.archived}
+          />{" "}
+          Archived
+        </label>
+      ) : (
+        <label>
+          Type
+          <select name="type">
+            {AccountType.options.map((type) => (
+              <option key={type} value={type}>
+                {type.charAt(0).toUpperCase() + type.slice(1)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+      <Button disabled={busy}>
+        {account ? "Save account" : "Create account"}
+      </Button>
     </form>
   );
 }
+export function EditAccount({ account }) {
+  return (
+    <RecordDialog
+      title="Edit account"
+      trigger={
+        <Button variant="outline" aria-label={"Edit " + account.name}>
+          Edit
+        </Button>
+      }
+    >
+      {(done) => <AccountForm done={done} account={account} />}
+    </RecordDialog>
+  );
+}
 export function AddRecord({ account = false }) {
+  const { accounts } = useLedger();
+  account = account || !accounts.some((item) => !item.archived);
   const title = account ? "Add account" : "Add transaction";
   return (
     <RecordDialog
@@ -93,7 +134,9 @@ export function AddRecord({ account = false }) {
 }
 
 function Details({ row, done }) {
-  const { accounts, categories, update } = useLedger();
+  const { accounts, categories, remove } = useLedger();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const [mode, setMode] = useState("view");
   if (mode === "edit") return <TransactionForm row={row} done={done} />;
   if (mode === "delete")
@@ -102,7 +145,8 @@ function Details({ row, done }) {
         <h2 className="wrap-anywhere">
           Delete {row.merchant} ({money(row.amountCents)})?
         </h2>
-        <p>This removes the entry from the preview ledger.</p>
+        <p>This removes the entry from your ledger.</p>
+        {error && <p role="alert">{error}</p>}
         <div className="flex flex-wrap gap-4">
           <Button variant="outline" autoFocus onClick={() => setMode("view")}>
             Cancel
@@ -110,10 +154,17 @@ function Details({ row, done }) {
           <Button
             variant="destructive"
             className="bg-destructive text-(--destructive-foreground) hover:bg-destructive"
-            onClick={() => {
-              update(row, true);
-              done();
-              toast.success("Transaction deleted");
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await remove(row.id);
+                done();
+                toast.success("Transaction deleted");
+              } catch {
+                setBusy(false);
+                setError("Unable to delete. Refresh before retrying.");
+              }
             }}
           >
             Confirm delete

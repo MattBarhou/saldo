@@ -1,15 +1,22 @@
 create view public.effective_transactions with (security_invoker=true) as
 select t.user_id, t.id, t.account_id, t.date,
   coalesce(o.merchant,t.merchant) as merchant, t.amount_cents,t.currency,
-  coalesce(o.category_id,t.category_id) as category_id,
+  -- Resolve the original purchase before PostgREST applies date/account/category filters.
+  coalesce(po.category_id,p.category_id,o.category_id,t.category_id) as category_id,
   coalesce(o.kind,t.kind) as kind,t.status,t.source,
-  case when o.category_id is null then t.category_source else 'override' end as category_source,
+  case when po.category_id is not null then 'override'
+       when p.id is not null then p.category_source
+       when o.category_id is null then t.category_source else 'override' end as category_source,
   t.duplicate_of_id,t.duplicate_decision,
   case when o.clear_refund then null else coalesce(o.refund_of_id,t.refund_of_id) end as refund_of_id,
   t.note,greatest(t.updated_at,o.updated_at) as updated_at,
   t.duplicate_decision is distinct from 'exclude' as visible
 from public.transactions t left join public.transaction_overrides o
   on (t.user_id,t.id)=(o.user_id,o.transaction_id)
+left join public.transactions p on p.user_id=t.user_id and p.id=
+  case when o.clear_refund then null else coalesce(o.refund_of_id,t.refund_of_id) end
+  and p.deleted_at is null and p.removed_at is null and p.duplicate_decision is distinct from 'exclude'
+left join public.transaction_overrides po on (p.user_id,p.id)=(po.user_id,po.transaction_id)
 where t.removed_at is null and t.deleted_at is null;
 
 revoke all on public.effective_transactions from public,anon,authenticated;
@@ -33,6 +40,12 @@ begin
     or changes - array['accountId','date','merchant','amountCents','kind','categoryId','refundOfId','note','duplicateDecision'] <> '{}'
     then raise check_violation; end if;
 
+  if changes ? 'amountCents' and (jsonb_typeof(changes->'amountCents') <> 'number'
+      or changes->>'amountCents' !~ '^-?[0-9]+$') then raise check_violation; end if;
+  if changes ? 'merchant' and (jsonb_typeof(changes->'merchant') <> 'string'
+      or nullif(trim(normalized_key),'') is null) then raise check_violation; end if;
+  if changes ? 'note' and jsonb_typeof(changes->'note') not in ('string','null')
+    then raise check_violation; end if;
   if target is not null then
     perform 1 from public.transactions where user_id=owner_id and id=target for update;
     select * into current_row from public.effective_transactions where user_id=owner_id and id=target;
@@ -111,7 +124,8 @@ begin
   update public.transaction_overrides set refund_of_id=null,clear_refund=true
     where user_id=owner_id and refund_of_id=target;
   update public.transactions set refund_of_id=null where user_id=owner_id and refund_of_id=target;
-  update public.transactions set duplicate_of_id=null,duplicate_decision=null
+  -- Removing a duplicate's original must not resurrect an explicitly suppressed row.
+  update public.transactions set duplicate_of_id=null
     where user_id=owner_id and duplicate_of_id=target;
   delete from public.transactions where user_id=owner_id and id=target and source='manual';
   if not found then

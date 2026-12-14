@@ -20,10 +20,11 @@ export async function proxy(request) {
   } catch {
     // Fail closed without exposing SDK diagnostics.
   }
+  const login = request.nextUrl.pathname === "/login";
   const response =
-    signedIn || request.nextUrl.pathname === "/login"
-      ? NextResponse.next({ request })
-      : NextResponse.redirect(new URL("/login", request.url));
+    signedIn === login
+      ? NextResponse.redirect(new URL(signedIn ? "/" : "/login", request.url))
+      : NextResponse.next({ request });
   for (const { name, value, options } of changes)
     response.cookies.set(name, value, options);
   headers.forEach((value, key) => response.headers.set(key, value));

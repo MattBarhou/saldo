@@ -18,7 +18,11 @@ import {
   transactionDto,
 } from "@/server/db/ledger";
 import { fail, validate } from "@/server/http/errors";
-import { buildDashboard, normalizeMerchant } from "./finance";
+import { buildDashboard } from "@/finance/reports/dashboard";
+import { calendarWindow } from "@/finance/reports/calendar";
+import { normalizeMerchant } from "@/finance/ledger/merchants";
+import { assertOwnedAccounts } from "@/finance/ledger/rows";
+import { listAccounts } from "./accounts";
 
 function ledger(ctx) {
   return owned(ctx, "effective_transactions", transactionColumns);
@@ -76,13 +80,11 @@ export async function deleteTransaction(ctx, input, id) {
   await result(ctx.db.rpc("delete_transaction", { target: validate(Id, id) }));
 }
 
-async function windowRows(ctx, query, start, end) {
+async function windowRows(ctx, query, start, endExclusive) {
   await checkReferences(ctx, query);
   const rows = await collect(() => {
-    const request = ledger(ctx)
-      .eq("visible", true)
-      .gte("date", start)
-      .lte("date", end);
+    const request = ledger(ctx).eq("visible", true).gte("date", start);
+    if (endExclusive) request.lt("date", endExclusive);
     for (const [field, column] of Object.entries({
       accountId: "account_id",
       categoryId: "category_id",
@@ -100,8 +102,8 @@ async function windowRows(ctx, query, start, end) {
 export async function listTransactions(ctx, input) {
   const query = validate(TransactionQuery, input);
   const { period, q, sort, direction, page, pageSize } = query;
-  const year = period.slice(0, 4);
-  const rows = await windowRows(ctx, query, year + "-01-01", year + "-12-31");
+  const { start, endExclusive } = calendarWindow(period);
+  const rows = await windowRows(ctx, query, start, endExclusive);
   const matches = rows.filter(
     (row) =>
       row.date.startsWith(period) &&
@@ -127,11 +129,22 @@ export async function listTransactions(ctx, input) {
   });
 }
 
-/** Send complete selected and preceding calendar years to Finance. */
+/** Include the full year and the previous comparison bucket, before pagination. */
 export async function getDashboard(ctx, input) {
   const query = validate(Query, input);
-  const year = query.period.slice(0, 4);
-  const prior = String(Math.max(1, Number(year) - 1)).padStart(4, "0");
-  const rows = await windowRows(ctx, query, prior + "-01-01", year + "-12-31");
+  const year = calendarWindow(query.period.slice(0, 4));
+  const { previousPeriod } = calendarWindow(query.period);
+  if (!previousPeriod) fail("VALIDATION");
+  const previous = calendarWindow(previousPeriod);
+  const [rows, accounts] = await Promise.all([
+    windowRows(
+      ctx,
+      query,
+      previous.start < year.start ? previous.start : year.start,
+      year.endExclusive,
+    ),
+    listAccounts(ctx),
+  ]);
+  assertOwnedAccounts(rows, accounts);
   return Dashboard.parse(buildDashboard(rows, query));
 }

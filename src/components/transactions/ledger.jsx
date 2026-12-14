@@ -1,44 +1,108 @@
 "use client";
-import { createContext, useContext, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { createContext, useContext, useState, useEffect } from "react";
 import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { request } from "./api";
+import {
+  AccountInput,
+  AccountPatch,
+  AccountResponse,
+} from "@/contracts/banking";
+import { TransactionResponse } from "@/contracts/ledger";
+
 const LedgerContext = createContext(null);
 export function useLedger() {
   return useContext(LedgerContext);
 }
+
 export function Ledger({ seed, children }) {
-  const [rows, setRows] = useState(seed?.rows);
-  const [accounts, setAccounts] = useState(seed?.accounts);
-  const [changed, setChanged] = useState(false);
+  const [accounts, setAccounts] = useState(seed.accounts);
+  const [revision, refresh] = useState(0);
   const [merchant, setMerchant] = useState("");
-  function update(row, remove = false) {
-    setChanged(true);
-    setRows((previous) => {
-      const rest = previous.filter((item) => item.id !== row.id);
-      return remove ? rest : [row, ...rest];
-    });
+  useEffect(() => {
+    const restore = (e) => {
+      if (e.persisted) window.location.reload();
+    };
+    const session = (e) => {
+      if (e.key === "saldo.session") window.location.reload();
+    };
+    window.addEventListener("pageshow", restore);
+    window.addEventListener("storage", session);
+    return () => {
+      window.removeEventListener("pageshow", restore);
+      window.removeEventListener("storage", session);
+    };
+  }, []);
+  async function saveAccount(input, id) {
+    const account = await request(
+      id ? "accounts/" + id : "accounts",
+      AccountResponse,
+      {
+        method: id ? "PATCH" : "POST",
+        input: (id ? AccountPatch : AccountInput).parse(input),
+      },
+    );
+    setAccounts((prev) =>
+      id ? prev.map((a) => (a.id === id ? account : a)) : [...prev, account],
+    );
+    refresh((n) => n + 1);
   }
-  if (seed?.error)
-    return <Unavailable forbidden={seed.error === "FORBIDDEN"} />;
+  async function saveTransaction(input, id) {
+    const saved = await request(
+      id ? "transactions/" + id : "transactions",
+      TransactionResponse,
+      { method: id ? "PATCH" : "POST", input },
+    );
+    refresh((n) => n + 1);
+    return saved;
+  }
+  async function remove(id) {
+    await request("transactions/" + id, null, { method: "DELETE" });
+    refresh((n) => n + 1);
+  }
+  if (seed.error) return <Unavailable forbidden={seed.error === "FORBIDDEN"} />;
   return (
     <LedgerContext.Provider
-      value={
-        seed && {
-          ...seed,
-          accounts,
-          rows,
-          changed,
-          update,
-          merchant,
-          setMerchant,
-          addAccount: (account) =>
-            setAccounts((previous) => [...previous, account]),
-        }
-      }
+      value={{
+        accounts,
+        categories: seed.categories,
+        revision,
+        merchant,
+        setMerchant,
+        saveAccount,
+        saveTransaction,
+        remove,
+      }}
     >
       {children}
     </LedgerContext.Provider>
   );
+}
+
+/** The URL and mutation revision identify the only result safe to display. */
+export function useResource(path, schema, delay = 0) {
+  const { revision } = useLedger();
+  const [result, setResult] = useState(null);
+  const key = revision + ":" + path;
+  useEffect(() => {
+    if (!path) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(async () => {
+      try {
+        const data = await request(path, schema, { signal });
+        if (!signal.aborted) setResult({ key, data });
+      } catch (error) {
+        if (!signal.aborted)
+          setResult({ key, error: error.code ?? "INTERNAL" });
+      }
+    }, delay);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [key, path, schema, delay]);
+  return result?.key === key ? result : {};
 }
 export function Unavailable({ forbidden = false }) {
   return (

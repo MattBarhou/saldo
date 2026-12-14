@@ -33,6 +33,11 @@ begin
     raise exception 'spoofed owner';
   exception when insufficient_privilege then null; end;
   insert into public.accounts(name,type) values ('Mine','credit');
+  if has_column_privilege('authenticated','public.transactions','external_id','SELECT')
+    or has_column_privilege('authenticated','public.accounts','external_id','SELECT')
+    or has_function_privilege('anon','public.save_transaction(jsonb,uuid,text)','EXECUTE')
+    or has_function_privilege('authenticated','public.seed_categories(uuid)','EXECUTE')
+    then raise exception 'excess privileges'; end if;
   begin
     update public.accounts set external_id='Bad';
     raise exception 'provider write';

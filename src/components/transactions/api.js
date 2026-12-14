@@ -1,0 +1,22 @@
+﻿import { ErrorResponse } from "@/contracts/errors";
+
+/** Only pass validated DTOs or sanitized API errors to client components. */
+export async function request(
+  path,
+  schema,
+  { method = "GET", input, signal } = {},
+) {
+  const response = await fetch("/api/" + path, {
+    method,
+    signal,
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: input ? { "Content-Type": "application/json" } : undefined,
+    body: input ? JSON.stringify(input) : undefined,
+  });
+  if (response.status === 401) window.location.replace("/login");
+  if (response.status === 204 && !schema) return;
+  const body = await response.json();
+  if (!response.ok) throw ErrorResponse.parse(body).error;
+  return schema.parse(body).data;
+}

@@ -1,27 +1,37 @@
-import { loadPreview } from "@/components/transactions/seed";
-import { Ledger } from "@/components/transactions/ledger";
 import { Suspense } from "react";
-import { connection } from "next/server";
-import { REPORTING_TIMEZONE } from "@/contracts/common";
+import { io } from "next/cache";
+import { redirect } from "next/navigation";
+import { verifiedContext } from "@/server/auth/session";
+import { listAccounts, listCategories } from "@/server/operations/accounts";
+import { reportingDate } from "@/finance/reports/calendar";
+import { Ledger } from "@/components/transactions/ledger";
 import { Shell } from "@/components/shell/shell";
 import Loading from "./loading";
 
 async function Workspace({ children }) {
-  await connection();
-  const today = new Intl.DateTimeFormat("en-CA", {
-    timeZone: REPORTING_TIMEZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
+  // Partial prefetch can resolve cookies before Supabase checks session expiry.
+  await io();
+  const ctx = await verifiedContext().catch(() => null);
+  if (!ctx) redirect("/login");
+  let seed;
+  try {
+    const [accounts, categories] = await Promise.all([
+      listAccounts(ctx),
+      listCategories(ctx),
+    ]);
+    if (!categories.some((c) => c.key === "uncategorized"))
+      throw new Error("Missing categories");
+    seed = { accounts, categories };
+  } catch {
+    seed = { error: "INTERNAL" };
+  }
   return (
-    <Shell today={today}>
-      <Ledger seed={await loadPreview().catch(() => ({ error: "INTERNAL" }))}>
-        {children}
-      </Ledger>
+    <Shell today={reportingDate(new Date().toISOString())}>
+      <Ledger seed={seed}>{children}</Ledger>
     </Shell>
   );
 }
+
 export default function Layout({ children }) {
   return (
     <Suspense fallback={<Loading />}>

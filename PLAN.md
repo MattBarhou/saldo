@@ -1,6 +1,6 @@
 # Saldo implementation plan
 
-Foundation implemented. Later phases remain planned. [Contracts](CONTRACTS.md) define wire shapes, [Design](DESIGN.md) defines presentation, [Agents](AGENTS.md) assigns ownership and [Tasks](TASKS.md) tracks delivery.
+Foundation complete. G1 is integrated locally pending hosted development verification. Later gates remain planned. [Contracts](CONTRACTS.md) define wire shapes, [Design](DESIGN.md) defines presentation, [Agents](AGENTS.md) assigns ownership and [Tasks](TASKS.md) tracks delivery.
 
 ## Confirmed project decisions
 
@@ -8,7 +8,7 @@ Use CAD and America/Toronto calendar reporting. Authentication will use Supabase
 
 ## Repository baseline
 
-Clean master at inspection. npm lockfile and installed packages agree on Next 16.5.1, React 19.3.1, Tailwind 4.3.3 with Turbopack, shadcn radix-nova (JS, neutral, Lucide), Geist, next-themes and Motion. Existing starter page, root layout, global CSS, UI primitives, mobile hook, utils and public starter SVGs. Alias @/* points to src/*. Installed TanStack Table 9.3.1, Recharts 3.11.3, Supabase SSR 0.12.7 and JS 2.120.0, Plaid 52.2.0 and react-plaid-link 5.0.0, Papa Parse 5.7.2, date-fns 4.4.0, Zod 4.6.7 and Vitest 5.1.2. ESLint uses Next core web vitals. Scripts cover dev, build, start, lint, test and test:watch. Vitest uses Node and the @ alias. Vite 8 is its required development peer. Installed TypeScript tooling does not change the JS-only policy.
+npm lockfile and installed packages agree on Next 16.5.1, React 19.3.1, Tailwind 4.3.3 with Turbopack, shadcn radix-nova (JS, neutral, Lucide), Geist, next-themes and Motion. The dashboard group owns the root page. Alias @/* points to src/*. Installed TanStack Table 9.3.1, Recharts 3.11.3, Supabase SSR 0.12.7 and JS 2.120.0, Plaid 52.2.0 and react-plaid-link 5.0.0, Papa Parse 5.7.2, date-fns 4.4.0, Zod 4.6.7 and Vitest 5.1.2. ESLint uses Next core web vitals. Scripts cover dev, build, start, lint, test and test:watch. Vitest uses Node and the @ alias. Vite 8 is its required development peer. Installed TypeScript tooling does not change the JS-only policy.
 
 ## Architecture
 
@@ -35,7 +35,7 @@ supabase/{migrations,tests}/
 tests/{fixtures,contracts,integration}/
 ```
 
-Move the starter root page into the dashboard group when replacing it. Only one route resolves to /. Keep cacheComponents and partialPrefetching enabled. Follow installed app/getting-started guides on project structure, server/client components and route handlers plus app/guides/authentication-with-cache-components.md. Stream request-specific reads behind Suspense with anonymous skeletons. Await cookies, params and searchParams. Never share-cache personalized results. Mark private responses private, no-store. Keep SDK, secrets and database code server-only. Use Node runtime for banking.
+The authenticated layout loads accounts and categories through verified server operations. Interactive dashboard and transaction views use same-origin routes. Only one route resolves to /. Keep cacheComponents and partialPrefetching enabled. Follow installed app/getting-started guides on project structure, server/client components and route handlers plus app/guides/authentication-with-cache-components.md. Stream request-specific reads behind Suspense with anonymous skeletons. Await cookies, params and searchParams. Never share-cache personalized results. Mark private responses private, no-store. Keep SDK, secrets and database code server-only. Use Node runtime for banking.
 
 ## Authentication and trust
 
@@ -61,7 +61,7 @@ Unless specified, tables have UUID id PK, user_id FK to auth.users, unique (user
 | transaction_overrides | One per transaction_id FK unique. Optional merchant, kind, category_id FK and refund link with explicit clear flag. Keep edits separate from provider values |
 | budgets | category_id FK, month first day, limit_cents > 0. Unique category and month |
 
-Unique non-null (account_id, external_id) for Plaid and (import_id, line) for CSV. Index transactions by owner/date/id, owner/account/date and owner/category/date. No stored totals or recurrence flags. Archive referenced accounts, retain imported tombstones to prevent reappearance. Deleting manual entries clears dependent links atomically. Effective read joins overrides before filtering, aggregation and pagination. Fetch bounded reporting windows including comparisons in batches beyond database page limits. Revisit SQL aggregation only after profiling.
+Unique non-null (account_id, external_id) for Plaid and (import_id, line) for CSV. Index transactions by owner/date/id, owner/account/date and owner/category/date. No stored totals or recurrence flags. Archive referenced accounts, retain imported tombstones to prevent reappearance. Deleting manual entries clears dependent links atomically. The invoker view joins overrides and linked purchase categories before filtering, aggregation and pagination. Dashboard reads span the selected year and any earlier comparison bucket. Confirmed transfer kinds are authoritative. Suggested matches alone never exclude a purchase. Fetch bounded reporting windows including comparisons in batches beyond database page limits. Revisit SQL aggregation only after profiling.
 
 ## Route inventory
 

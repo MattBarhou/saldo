@@ -105,6 +105,7 @@ begin
   new.updated_at := clock_timestamp();
   return new;
 end $$;
+revoke all on function public.touch_ledger_row() from public, anon, authenticated;
 
 do $$
 declare relation text;
@@ -135,8 +136,15 @@ alter table public.transaction_overrides
   add foreign key(user_id,category_id) references public.categories(user_id,id),
   add foreign key(user_id,refund_of_id) references public.transactions(user_id,id) on delete set null (refund_of_id);
 
-grant select, insert(name,type), update(name,archived) on public.accounts to authenticated;
-grant select on public.categories, public.transactions, public.transaction_overrides to authenticated;
+grant select(id,user_id,name,type,currency,archived,mask,connection_id),
+  insert(name,type), update(name,archived) on public.accounts to authenticated;
+grant select on public.categories to authenticated;
+-- Invoker views require access to the referenced columns only.
+grant select(user_id,id,account_id,date,merchant,amount_cents,currency,category_id,
+  kind,status,source,category_source,duplicate_of_id,duplicate_decision,refund_of_id,
+  note,updated_at,removed_at,deleted_at) on public.transactions to authenticated;
+grant select(user_id,transaction_id,merchant,category_id,kind,clear_refund,refund_of_id,
+  updated_at) on public.transaction_overrides to authenticated;
 
 create function public.seed_categories(owner_id uuid) returns void
 language sql set search_path='' as $$

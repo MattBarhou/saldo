@@ -1,13 +1,15 @@
-# Saldo B1 and B2 handoff
+# Saldo G1 development setup and acceptance
 
 ## Isolated development setup
 
-1. Use an existing, disposable Supabase development project with PostgreSQL 15+ and the Data API enabled for public. Keep production separate. In Authentication enable Email with password. Turn off “Allow new users to sign up” and anonymous sign-ins. Leave other providers disabled.
+1. Create a fresh, isolated Supabase development project with PostgreSQL 15+ and the Data API enabled for the public schema. Keep production separate. In Authentication enable Email with password. Turn off “Allow new users to sign up” and anonymous sign-ins. Leave other providers disabled. Use synthetic data only.
 2. In the SQL Editor run the entire [ledger migration](migrations/20261214000100_ledger.sql) once, then the [operations migration](migrations/20261214000200_operations.sql) once. Both require the database owner. On a local Supabase stack with the CLI configured, use `supabase migration up --local` instead. Do not reset an existing database.
 3. Run [ownership checks](tests/ownership.sql) and [operation checks](tests/operations.sql) separately as postgres in the isolated SQL Editor. Each file creates synthetic users in a transaction and rolls back. Expect success without exceptions. If a check fails, end the failed transaction with ROLLBACK before retrying. Never use real users for these tests.
 4. In Authentication → Users → Add user → Create new user, create an email/password test user with email confirmed. The trigger seeds twelve categories. Add a second synthetic user for isolation checks.
 5. Set server runtime variables `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` from the project Connect dialog. Set `APP_ORIGIN` to the browser origin without a trailing slash, e.g. `http://localhost:3000`. Without it the handlers compare against the request URL origin. Use the canonical HTTPS origin in production. No service role key is needed. Restart with `npm run dev`.
-6. Use separate browser profiles for both test users. Before login the accounts API should return 401. After login verify the twelve categories, create a local account and posted purchase, then reload the list. Check that the second user cannot see or edit the first user's account or purchase, including by ID. Verify session renewal after token expiry and a 401 after logout. Login UI and navigation checks require U1/U2.
+6. Open the exact configured origin. Complete the checks below. Keep application, hosting and reverse proxy logs free of query strings, cookies, request bodies and auth headers. Never paste secrets into reports.
+
+The two baseline migration files include G1 revisions. Use their current contents on a new project. If the earlier B1/B2 files have already been applied, do not replay them or assume migration history updated the database. Use a fresh disposable project for this check or prepare a separately reviewed forward migration.
 
 ## Frontend interface
 
@@ -17,8 +19,12 @@ For Server Components call `await verifiedContext()` from `@/server/auth/session
 
 Client islands can call the routes in [PLAN](../PLAN.md) for auth, accounts, categories, transactions and dashboard. Send same-origin JSON mutations up to 16 KiB. Logout and deletion accept an empty body. Use [CONTRACTS](../CONTRACTS.md) for query, DTO and error formats. Account removal uses archived. Lists use stable ID batches and sort the bounded selection in memory.
 
-## G1 checks
+## G1 acceptance checks
 
-- Replace the temporary Finance exports in `src/server/operations/finance.js` with F2. Revisit existing raw merchant keys before using rule matching. Until then the dashboard returns a zero report only for an empty two-year selection and a safe INTERNAL error otherwise. Recurrence remains false. Verify transfer classification, linked refunds and golden totals with Finance before release.
-- Run `npm test`, `npm run lint` and `npm run build`. Vitest uses synthetic auth and HTTP doubles. Run both SQL files on the actual isolated stack in addition to those tests. Check Auth rate limits in Supabase. The app's extra login throttle is shared by requests in one process and does not coordinate replicas.
-- Architect should record integration evidence. No shared schema change requested. No CSV, reporting beyond dashboard, or banking operations are included.
+1. Open two browser profiles. Before login, verify / redirects to /login and GET /api/accounts returns 401. Sign in as the first test user. GET /api/categories should return twelve categories. Check private, no-store responses.
+2. In an empty month create a chequing account. Rename it. Add a posted expense of -42.75 CAD. Reload the dashboard and transaction list. Confirm spending of $42.75 and net savings of -$42.75. Check annual totals and search, then change the category and amount to -56.78. Verify the new category and $56.78 total after reload.
+3. Sign in as the second user in the other profile. Verify empty reports and lists. Use the first user's synthetic IDs to verify detail, edit, delete and account-filter requests return 404 without revealing the record. Use same-origin requests and valid payloads. Verify the first user's record remains intact.
+4. After token expiry verify a protected page refresh and API read still work. Inspect cookie flags without copying values. Verify sign-out returns to login, protected API reads return 401 and Back does not reveal the old ledger. Sign in as the second user in the same browser and check isolation again.
+5. As the first user delete the transaction. Reload both screens and confirm zero spending. Check the two SQL rollback suites and record results. Check Auth rate limits separately. The app's extra login throttle applies to one process only.
+
+The integrated dashboard uses real Finance. Vitest uses synthetic Auth and PostgREST doubles. Embedded PostgreSQL with simulated auth roles can exercise SQL semantics locally. Hosted Auth, Data API schema exposure and cookie renewal require the isolated project checks above. No production banking is in scope.

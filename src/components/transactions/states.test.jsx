@@ -4,8 +4,18 @@ import { Ledger } from "./ledger";
 import Loading from "@/app/(dashboard)/loading";
 import { Summary } from "@/components/dashboard/summary";
 import { getDashboard } from "../../../tests/fixtures/loaders";
+import { parseCents } from "@/finance/money";
+import { decimal, money, rate } from "./format";
 
 describe("report states", () => {
+  it("retains exact cents and rejects fractional cents", () => {
+    for (const value of [1, -1, 100, -4275, Number.MAX_SAFE_INTEGER])
+      expect(parseCents(decimal(value))).toBe(value);
+    expect(money(-4275)).toBe("-$42.75");
+    expect(money(Number.MAX_SAFE_INTEGER)).toBe("$90,071,992,547,409.91");
+    expect(rate(null)).toBe("—");
+    expect(() => parseCents("12.345")).toThrow();
+  });
   it("marks the loading region busy", () => {
     expect(renderToStaticMarkup(<Loading />)).toContain('aria-busy="true"');
   });

@@ -34,6 +34,14 @@ begin
   select * into strict edited from public.save_transaction('{"categoryId":null,"amountCents":-2}',purchase);
   if edited.category_source<>'default' or edited.amount_cents<>-2 then raise exception 'manual edit'; end if;
   select id into strict refund from public.save_transaction(input || jsonb_build_object('refundOfId',purchase,'kind','refund','amountCents',2),null,'test');
+  perform public.save_transaction(jsonb_build_object('date','2022-12-31','categoryId',cat),purchase);
+  if not exists(select from public.effective_transactions where id=refund and date='2025-01-01'
+      and category_id=cat and category_source='override' and visible)
+    then raise exception 'cross-period refund category'; end if;
+  begin
+    perform public.save_transaction('{"amountCents":"-100"}',purchase);
+    raise exception 'unexpected string amount';
+  exception when check_violation then null; end;
   perform public.delete_transaction(purchase);
   if exists(select from public.transactions where id=purchase or refund_of_id=purchase) then raise exception 'dependent links'; end if;
   select * into strict edited from public.save_transaction(jsonb_build_object('categoryId',cat,'merchant','Edited'),imported,'edited');
@@ -83,5 +91,17 @@ begin
   if exists(select from public.effective_transactions where source='plaid')
     or not exists(select from public.transactions where source='plaid' and deleted_at is not null)
     then raise exception 'tombstone'; end if;
+end $$;
+reset role;
+insert into public.transactions(user_id,account_id,source,date,merchant,merchant_key,amount_cents,kind,category_id,category_source,duplicate_of_id,duplicate_decision)
+select user_id,account_id,'manual',date,merchant,merchant_key,amount_cents,kind,category_id,'default',id,'exclude'
+from public.transactions where kind='refund';
+set local role authenticated;
+do $$
+begin
+  perform public.delete_transaction(id) from public.effective_transactions where kind='refund' and visible;
+  if exists(select from public.effective_transactions where visible)
+    or not exists(select from public.effective_transactions where not visible and duplicate_of_id is null)
+    then raise exception 'suppressed entry resurrected'; end if;
 end $$;
 rollback;

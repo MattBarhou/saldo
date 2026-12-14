@@ -1,11 +1,15 @@
 "use client";
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
-import { ArrowRight, CalendarDays } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ArrowRight } from "lucide-react";
+
 import { periodName, usePeriod } from "@/components/shell/period";
-import { useLedger, Unavailable } from "@/components/transactions/ledger";
-import { readPage } from "@/components/transactions/preview";
+import {
+  useLedger,
+  Unavailable,
+  useResource,
+} from "@/components/transactions/ledger";
+import { DashboardResponse } from "@/contracts/reports";
 import { Rows } from "@/components/transactions/rows";
 import { AddRecord } from "@/components/transactions/editor";
 import { Summary } from "./summary";
@@ -13,12 +17,26 @@ import { Breakdown } from "./breakdown";
 
 export function Dashboard() {
   const ledger = useLedger();
-  const { period, changePeriod, today } = usePeriod();
+  const { period, today } = usePeriod();
   const reduced = useReducedMotion();
-  if (!ledger) return <Unavailable />;
-  const { report, rows, changed, setMerchant } = ledger;
-  const recorded = period === report.period;
-  const recent = readPage(rows, { period, pageSize: 5 });
+  const { data: report, error } = useResource(
+    "dashboard?period=" + period,
+    DashboardResponse,
+  );
+  if (error) return <Unavailable forbidden={error === "FORBIDDEN"} />;
+  if (!report)
+    return (
+      <p role="status" aria-busy="true">
+        Loading summary…
+      </p>
+    );
+  const { setMerchant } = ledger;
+  const recent = {
+    items: report.recent,
+    total: report.recent.length,
+    page: 1,
+    pageSize: 5,
+  };
   return (
     <motion.div
       key={period}
@@ -27,44 +45,17 @@ export function Dashboard() {
       transition={{ duration: 0.12 }}
       className="grid min-w-0 grid-cols-1 gap-8"
     >
-      {recorded ? (
-        <>
-          <div className="grid gap-4">
-            <p className="text-sm text-muted-foreground" role="status">
-              Sample report · {periodName(period)}
-              {changed
-                ? " · Recorded totals and rankings exclude preview edits."
-                : ""}
-            </p>
-            <Summary report={report} />
-          </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-6 lg:grid-cols-12">
-            <Breakdown items={report.byCategory} />
-            <Breakdown items={report.topMerchants} merchants />
-          </div>
-        </>
-      ) : (
-        <section className="panel flex flex-wrap items-center justify-between gap-6">
-          <div className="flex items-start gap-4">
-            <span className="rounded-xl bg-accent p-3 text-primary">
-              <CalendarDays />
-            </span>
-            <div>
-              <h2>
-                {periodName(period)}
-                {today.startsWith(period) ? " to date" : ""}
-              </h2>
-              <p className="mt-2 max-w-md text-sm text-muted-foreground">
-                No summary is recorded for this period. Explore the sample
-                report to see spending, savings and top merchants.
-              </p>
-            </div>
-          </div>
-          <Button onClick={() => changePeriod(report.period)}>
-            View {periodName(report.period)} <ArrowRight />
-          </Button>
-        </section>
-      )}
+      <div className="grid gap-4">
+        <p className="text-sm text-muted-foreground">
+          {periodName(period)}
+          {today.startsWith(period) ? " to date" : ""}
+        </p>
+        <Summary report={report} />
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-6 lg:grid-cols-12">
+        <Breakdown items={report.byCategory} />
+        <Breakdown items={report.topMerchants} merchants />
+      </div>
       <section className="panel">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
           <h2>Recent transactions</h2>
@@ -87,10 +78,6 @@ export function Dashboard() {
             started.
           </p>
         )}
-        <p className="mt-4 border-t pt-4 text-xs text-muted-foreground">
-          Sample ledger · Edits reset on reload. CSV import and bank connections
-          are coming soon.
-        </p>
       </section>
     </motion.div>
   );

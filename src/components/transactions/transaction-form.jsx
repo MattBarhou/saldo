@@ -5,21 +5,42 @@ import { Input } from "@/components/ui/input";
 import { Kind } from "@/contracts/common";
 import { usePeriod } from "@/components/shell/period";
 import { useLedger } from "./ledger";
-import { amountInput, saveRow } from "./preview";
+import { parseCents } from "@/finance/money";
+import {
+  TransactionInput,
+  TransactionPatch,
+  ImportedTransactionPatch,
+  Transaction,
+} from "@/contracts/ledger";
 import { decimal, labels } from "./format";
 export function TransactionForm({ row, done }) {
-  const { accounts, categories, update } = useLedger();
+  const { accounts, categories, saveTransaction } = useLedger();
   const { today, period } = usePeriod();
   const [error, setError] = useState({});
   const locked = row && row.source !== "manual";
   const date = today.startsWith(period)
     ? today
     : period + (period.length === 4 ? "-01-01" : "-01");
-  function submit(e) {
+  const [busy, setBusy] = useState(false);
+  async function submit(e) {
     e.preventDefault();
     const form = Object.fromEntries(new FormData(e.currentTarget));
     const { amount, ...fields } = form;
-    if (!locked) fields.amountCents = amountInput(amount);
+    if (!locked) {
+      try {
+        fields.amountCents = parseCents(amount);
+      } catch {
+        setError({
+          amountCents: "Enter a signed amount with up to two decimal places.",
+        });
+        return;
+      }
+    }
+    if (!fields.categoryId) {
+      if (row?.categorySource === "override" && !row.refundOfId)
+        fields.categoryId = null;
+      else delete fields.categoryId;
+    }
     if (row) {
       if (!fields.note) fields.note = null;
       if (row.refundOfId && fields.kind !== "refund") fields.refundOfId = null;
@@ -31,8 +52,20 @@ export function TransactionForm({ row, done }) {
       }
     }
     try {
-      const saved = saveRow(fields, row, categories);
-      update(saved);
+      const schema = !row
+        ? TransactionInput
+        : locked
+          ? ImportedTransactionPatch
+          : TransactionPatch;
+      const input = schema.parse(fields);
+      if (row)
+        Transaction.parse({
+          ...row,
+          ...input,
+          categoryId: input.categoryId ?? row.categoryId,
+        });
+      setBusy(true);
+      const saved = await saveTransaction(input, row?.id);
       toast.success(
         saved.date.startsWith(period)
           ? "Transaction saved"
@@ -40,6 +73,7 @@ export function TransactionForm({ row, done }) {
       );
       done();
     } catch (err) {
+      setBusy(false);
       const errors = {};
       for (const issue of err.issues ?? []) {
         const name = issue.path[0] ?? "kind";
@@ -149,11 +183,12 @@ export function TransactionForm({ row, done }) {
         Category
         <select
           name="categoryId"
-          defaultValue={
-            row?.categoryId ??
-            categories.find((c) => c.key === "uncategorized").id
-          }
+          defaultValue={row?.categoryId ?? ""}
+          disabled={!!row?.refundOfId}
         >
+          <option value="">
+            {row ? "Use original category" : "Uncategorized (default)"}
+          </option>
           {categories.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
@@ -168,7 +203,9 @@ export function TransactionForm({ row, done }) {
         {message("note")}
       </label>
       {message("form")}
-      <Button>{row ? "Save changes" : "Add transaction"}</Button>
+      <Button disabled={busy}>
+        {row ? "Save changes" : "Add transaction"}
+      </Button>
     </form>
   );
 }

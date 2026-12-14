@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { LoginInput, LoginResponse } from "@/contracts/common";
+import { signIn, signOut } from "@/server/auth/browser";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LogOut } from "lucide-react";
@@ -13,31 +13,23 @@ export function AuthForm({ logout = false }) {
     setError("");
     setBusy(true);
     try {
-      const body = logout
-        ? undefined
-        : JSON.stringify(
-            LoginInput.parse(
-              Object.fromEntries(new FormData(event.currentTarget)),
-            ),
-          );
-      const res = await fetch(logout ? "/api/auth/logout" : "/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body,
-        cache: "no-store",
-      });
-      if (
-        logout
-          ? res.status === 204
-          : res.ok && LoginResponse.parse(await res.json()).data.authenticated
-      ) {
+      const result = logout
+        ? await signOut()
+        : await signIn(Object.fromEntries(new FormData(event.currentTarget)));
+      const code = result?.error?.code;
+      if (!code || (logout && code === "AUTH_REQUIRED")) {
+        try {
+          localStorage.setItem("saldo.session", crypto.randomUUID());
+        } catch {
+          /* storage disabled */
+        }
         window.location.replace(logout ? "/login" : "/");
         return;
       }
       setError(
-        res.status === 401
+        code === "AUTH_REQUIRED"
           ? "Check your email and password."
-          : "Authentication unavailable. Try again later.",
+          : result.error.message,
       );
     } catch {
       setError("Authentication unavailable. Try again later.");

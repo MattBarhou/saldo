@@ -24,7 +24,6 @@ import {
   listTransactions,
   getDashboard,
 } from "../../../tests/fixtures/loaders";
-import * as finance from "./finance";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/auth/session", async () => {
@@ -89,6 +88,15 @@ test("anonymous reads and writes stop before database access", async () => {
     expect((await handler(request())).status).toBe(401);
   }
   expect((await create(request("", "POST", exampleInput))).status).toBe(401);
+  expect(transport).not.toHaveBeenCalled();
+});
+
+test("cross-origin edits are rejected before any database calls", async () => {
+  const req = request("", "PATCH", { amountCents: -100 });
+  req.headers.set("origin", "https://other.invalid");
+  const res = await edit(req, params(transactions[0].id));
+  expect(res.status).toBe(403);
+  expect(res.headers.get("cache-control")).toContain("no-store");
   expect(transport).not.toHaveBeenCalled();
 });
 
@@ -224,30 +232,43 @@ test("foreign keys, missing rows and unexpected database errors are sanitized", 
   }
 });
 
-test("dashboard sends both full years into the Finance seam", async () => {
-  const query = { period: "2025-01" };
-  const expected = await getDashboard(query);
-  const stub = vi
-    .spyOn(finance, "buildDashboard")
-    .mockReturnValueOnce(expected);
-  reply(transactions.map(row));
-  reply([]);
+test("dashboard combines the year and prior December before aggregation", async () => {
+  const expected = await getDashboard({ period: "2025-01" });
+  transport.mockImplementation(async (input) => {
+    const { pathname, searchParams } = new URL(input);
+    if (searchParams.has("id")) return Response.json([]);
+    return Response.json(
+      pathname.endsWith("/accounts") ? accounts : transactions.map(row),
+    );
+  });
   const res = await dashboard(request("?period=2025-01"));
-  expect((await res.json()).data).toEqual(expected);
-  expect(stub.mock.calls[0][0]).toHaveLength(transactions.length);
-  expect(url(0).searchParams.getAll("date")).toEqual([
-    "gte.2024-01-01",
-    "lte.2025-12-31",
+  expect((await res.json()).data).toMatchObject({
+    totals: expected.totals,
+    yearTotals: expected.yearTotals,
+    comparison: expected.comparison,
+    topMerchants: expected.topMerchants,
+  });
+  const selection = transport.mock.calls
+    .map(([input]) => new URL(input))
+    .find((u) => u.searchParams.has("date"));
+  expect(selection.searchParams.getAll("date")).toEqual([
+    "gte.2024-12-01",
+    "lt.2026-01-01",
   ]);
-  stub.mockRestore();
 });
-
-test("Finance stub distinguishes empty reports from unavailable totals", async () => {
+test("dashboard distinguishes empty periods from unavailable totals", async () => {
+  reply([]);
   reply([]);
   const empty = await dashboard(request("?period=2025-01"));
   expect((await empty.json()).data.comparison.previousPeriod).toBe("2024-12");
-  reply([row(transactions[0])]);
-  reply([]);
+  transport.mockImplementation(async (input) => {
+    const { pathname, searchParams } = new URL(input);
+    return Response.json(
+      pathname.endsWith("/accounts") || searchParams.has("id")
+        ? []
+        : [row(transactions[0])],
+    );
+  });
   const unavailable = await dashboard(request("?period=2025"));
   expect(unavailable.status).toBe(500);
   expect((await unavailable.json()).error.code).toBe("INTERNAL");

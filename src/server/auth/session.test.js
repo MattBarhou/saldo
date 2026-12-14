@@ -75,6 +75,13 @@ test("proxy redirects anonymous pages and forwards refresh", async () => {
   expect(res.headers.get("pragma")).toBe("no-cache");
 });
 
+test("signed-in login visits redirect home without caching the redirect", async () => {
+  auth.getUser.mockResolvedValueOnce(user);
+  const response = await proxy(new NextRequest(origin + "/login"));
+  expect(response.headers.get("location")).toBe(origin + "/");
+  expect(response.headers.get("cache-control")).toContain("no-store");
+});
+
 test("auth throttling limits repeated attempts before the SDK", async () => {
   auth.signInWithPassword.mockResolvedValue({ error: { status: 400 } });
   const input = { email: "sample@example.invalid", password: "synthetic" };

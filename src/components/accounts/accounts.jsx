@@ -1,7 +1,7 @@
 "use client";
 import { Landmark } from "lucide-react";
 import { useLedger, Unavailable } from "@/components/transactions/ledger";
-import { AddRecord } from "@/components/transactions/editor";
+import { AddRecord, EditAccount } from "@/components/transactions/editor";
 export function Accounts() {
   const data = useLedger();
   if (!data) return <Unavailable />;
@@ -18,16 +18,20 @@ export function Accounts() {
             {account.name}
             <div className="text-sm text-muted-foreground capitalize">
               {account.type}
+              {account.archived ? " · Archived" : ""}
             </div>
           </div>
           {account.mask && (
             <span className="font-mono text-sm">•••• {account.mask}</span>
           )}
+          <EditAccount account={account} />
         </div>
       ))}
-      <p className="text-sm text-muted-foreground">
-        Sample accounts. Changes last until reload.
-      </p>
+      {!data.accounts.length && (
+        <p className="text-sm text-muted-foreground">
+          Add a CAD account to start recording transactions.
+        </p>
+      )}
     </section>
   );
 }

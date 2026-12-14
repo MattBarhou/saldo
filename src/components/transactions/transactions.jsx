@@ -4,9 +4,10 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { usePeriod } from "@/components/shell/period";
-import { TransactionQuery } from "@/contracts/ledger";
-import { useLedger, Unavailable } from "./ledger";
-import { readPage } from "./preview";
+import { TransactionQuery, PageResponse } from "@/contracts/ledger";
+import { useLedger, useResource } from "./ledger";
+import { Kind, Status } from "@/contracts/common";
+import { labels } from "./format";
 import { AddRecord } from "./editor";
 import { Rows } from "./rows";
 
@@ -14,8 +15,8 @@ export function Transactions() {
   const ledger = useLedger();
   const { period } = usePeriod();
   const params = useSearchParams();
-  if (!ledger) return <Unavailable />;
-  const { categories, accounts, rows, merchant, setMerchant } = ledger;
+
+  const { categories, accounts, merchant, setMerchant } = ledger;
   const parsed = TransactionQuery.safeParse({
     ...Object.fromEntries(params),
     period,
@@ -24,8 +25,12 @@ export function Transactions() {
   const query = parsed.success
     ? parsed.data
     : TransactionQuery.parse({ period });
-  const result = readPage(rows, query);
-  const { total, page, pageSize } = result;
+  const { data: result, error } = useResource(
+    parsed.success ? "transactions?" + new URLSearchParams(query) : null,
+    PageResponse,
+    merchant ? 250 : 0,
+  );
+  const { total, page, pageSize } = result ?? {};
   function change(fields, reset = false) {
     const next = reset
       ? new URLSearchParams({ period })
@@ -50,7 +55,7 @@ export function Transactions() {
   return (
     <section className="panel grid grid-cols-1 gap-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h2>Sample activity</h2>
+        <h2>Activity</h2>
         <AddRecord />
       </div>
       <div className="flex flex-wrap gap-3">
@@ -69,6 +74,16 @@ export function Transactions() {
         {[
           ["accountId", "accounts", accounts],
           ["categoryId", "categories", categories],
+          [
+            "kind",
+            "kinds",
+            Kind.options.map((id) => ({ id, name: labels[id] })),
+          ],
+          [
+            "status",
+            "statuses",
+            Status.options.map((id) => ({ id, name: id })),
+          ],
         ].map(([key, label, options]) => (
           <select
             key={key}
@@ -113,6 +128,20 @@ export function Transactions() {
       </div>
       {!parsed.success ? (
         <div role="alert">Invalid filters. Reset to continue.</div>
+      ) : error ? (
+        <div role="alert">
+          Unable to load transactions.{" "}
+          <Button onClick={reset}>Reset filters</Button>
+          <Button onClick={() => window.location.reload()}>Retry</Button>
+        </div>
+      ) : !result ? (
+        <p role="status" aria-busy="true">
+          Loading transactions…
+        </p>
+      ) : page > 1 && !result.items.length ? (
+        <Button onClick={() => change({ page: 1 })}>
+          Return to first page
+        </Button>
       ) : total ? (
         <>
           <Rows result={result} query={query} onSort={sort} />
