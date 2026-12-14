@@ -49,8 +49,8 @@ Colocated tests belong to the path owner. Architect assigns unlisted paths and r
 
 ### Security and quality gates
 
-- Never inspect or output actual environment secrets. No real statements, private identifiers, banking credentials, cookies, access tokens or raw request/provider payloads in Git, logs, snapshots or reports. Synthetic fixtures and Sandbox only. Keep privileged access server-side.
+- Never inspect or output actual environment secrets. No real statements, private identifiers, banking credentials, cookies, access tokens or raw request/provider payloads in Git, logs, snapshots or reports. Synthetic data only for development and tests. Plaid Sandbox exclusively. Defer production banking. Keep privileged access server-side.
 - Verify session and ownership on every operation, enforce RLS and composite ownership constraints. Validate inputs and mutation origin. Never trust client totals, user IDs or provider identity. No shared caching of private data.
-- Run npm run lint, local npx --no-install vitest run and npm run build for integrated application changes. During development run relevant suites on every change. Record failures or unavailable prerequisites honestly. Documentation-only work needs link, consistency and diff checks.
+- Run npm run lint, npm test and npm run build for integrated application changes. During development run relevant suites on every change. Record failures or unavailable prerequisites honestly. Documentation-only work needs link, consistency and diff checks.
 - Finance tests cover exact cents, refunds, signs, transfers, pending transitions, duplicates, recurrence, zero denominators and calendar boundaries. Backend tests cover anonymous and cross-user denial, replay, rollback and sanitized errors. Frontend checks both themes, small screens, keyboard, screen-reader labels and all data states.
 - Done means task acceptance criteria met, relevant tests passing, no unreviewed scope changes, contracts and docs current, no sensitive output, integration reviewed and checkpoint recorded by Architect. An unverified gate remains open.

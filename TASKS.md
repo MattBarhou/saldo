@@ -1,23 +1,27 @@
 # Saldo delivery tracker
 
-All implementation is pending. Architect maintains checkboxes after evidence and review. Dependencies in parentheses are prerequisites. AGENTS.md governs path exceptions. CONTRACTS.md defines expected results.
+G0 is complete in the shared working tree. Distribute the reviewed baseline and install lockfile dependencies in each future worktree before parallel implementation. Uncommitted files do not follow new worktrees. Architect maintains checkboxes after evidence and review. Dependencies in parentheses are prerequisites. AGENTS.md governs path exceptions. CONTRACTS.md defines expected results.
 
 ## Checkpoints and parallel work
 
 | Gate | Order and exit condition |
 | --- | --- |
-| G0 Contract baseline | A1 then A2. All agents can consume validated synthetic records and service examples |
+| G0 Contract baseline (complete) | A1 then A2. All agents can consume validated synthetic records and service examples |
 | G1 First vertical slice | After G0 run U1–U2, B1–B2 and F1–F2 in parallel using fixtures or test doubles. Integrate Finance then Backend then UI in A3. Sign in, enter a purchase and verify dashboard and list after reload |
 | G2 Personal release | F3 and U3 follow F2 and U2 respectively. B3 follows G1 and F3, then A4 verifies integration. CSV replay and manual adjustments reconcile across views |
 | G3 Reporting | U4 and F4 can run alongside CSV work. B4 joins after dependencies. A5 verifies reporting and budgets |
 | G4 Sandbox MVP | F5 and U5 can start independently once their dependencies clear. B5 integrates provider and storage. A6 verifies combined release |
 
+## G0 handoff
+
+Start U1, B1 and F1 independently. See CONTRACTS.md for fixture imports. The Architect owns contract and fixture edits, shared config, dependencies and this tracker. Frontend owns the shell and existing mobile hook, including the pre-existing react-hooks/set-state-in-effect lint finding at src/hooks/use-mobile.js line 14. Backend alone writes src/app/api and src/proxy.js. Finance alone writes src/finance. Agree on schema changes before editing consumers. Live integration waits for U2, B2 and F2. CIBC mapping awaits a future sample and production banking is deferred.
+
 ## Agent 1 · Architect
 
 Root docs, configuration, package files, src/contracts, tests/fixtures, tests/contracts and tests/integration.
 
-- [ ] A1 (start) Establish JS schemas, JSDoc, safe error codes and Vitest setup. Invalid dates, unsafe cents and undeclared fields fail. No new package needed.
-- [ ] A2 (A1) Publish validated fixture graphs, mock loaders, golden results and request examples. Mock and live consumers can run the same shape checks. Record G0.
+- [x] A1 (start) Establish JS schemas, JSDoc, safe error codes and Vitest setup. Invalid dates, unsafe cents and undeclared fields fail. Vite 8 added as the missing required Vitest peer.
+- [x] A2 (A1) Publish validated fixture graphs, mock loaders, golden results and request examples. Mock and live consumers can run the same shape checks. Record G0.
 - [ ] A3 (U2, B2, F2) Wire through owners and verify G1 including no cross-user data on logout or navigation. Compare exact manual totals against fixtures.
 - [ ] A4 (A3, U3, B3, F3) Exercise G2 with overlapping files, duplicate decisions, refunds and deleted records. Confirm no partial writes or double counts.
 - [ ] A5 (A4, U4, B4, F4) Check G3 across month, year, zero-income and overspent cases. Verify chart data against full ledger beyond one page.

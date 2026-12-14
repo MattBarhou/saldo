@@ -1,6 +1,40 @@
 # Saldo contracts
 
-Proposed MVP v1. Architect owns this interface. PLAN.md defines persistence and arithmetic. Future runtime schemas live in `src/contracts` as strict Zod objects with JSDoc typedefs. The record notation below lists required keys. A question mark on a **value** permits null. Only explicitly optional input keys may be absent. Return plain JSON, camelCase, no database rows or owner IDs.
+MVP v1. Architect owns this interface. PLAN.md defines persistence and arithmetic. Runtime schemas live in `src/contracts` as strict Zod objects with JSDoc typedefs. The record notation below lists required keys. A question mark on a **value** permits null. Only explicitly optional input keys may be absent. Return plain JSON, camelCase, no database rows or owner IDs.
+
+## G0 imports
+
+Use named exports from the following modules. Zod enums expose their values via `.options`. Keep tests and fixtures outside the application import graph in production.
+
+| Import | Exports by purpose |
+| --- | --- |
+| `@/contracts/common` | DEFAULT_CURRENCY, REPORTING_TIMEZONE, DEFAULT_CATEGORIES (key to label), Id, DateOnly, Month, Period, Instant, Cents, Bps, Currency, Kind, Status, Source, AccountType, CategoryKey, CategorySource, Query, IdParams, EmptyInput, LoginInput, LoginResponse, success |
+| `@/contracts/ledger` | Transaction, TransactionInput, TransactionPatch, ImportedTransactionPatch, DuplicateDecision, TransactionQuery, Page, Category, Rule, RuleInput, Budget, BudgetInput, BudgetQuery. Envelopes are TransactionResponse, PageResponse, CategoriesResponse, RuleResponse, RulesResponse, BudgetResponse and BudgetsResponse |
+| `@/contracts/reports` | Totals, Comparison, CategorySpend, MerchantSpend, Point, Dashboard, Analytics, DashboardResponse, AnalyticsResponse |
+| `@/contracts/banking` | Account, AccountInput, AccountPatch, Connection, ConnectionStatus, LinkTokenInput, ExchangeInput, CsvMapping, PreviewInput, CommitInput, Preview, ImportResult, SyncResult. Envelopes are AccountResponse, AccountsResponse, ConnectionResponse, ConnectionsResponse, LinkTokenResponse, PreviewResponse, ImportResponse and SyncResponse |
+| `@/contracts/errors` | ErrorCode, ERROR_STATUS, ErrorResponse |
+
+Example from a test under `tests/contracts/` (adjust relative fixture paths for deeper files).
+
+```js
+import { TransactionInput, TransactionQuery } from "@/contracts/ledger";
+import { DashboardResponse } from "@/contracts/reports";
+import { exampleInput, transactions } from "../fixtures/ledger";
+import { getDashboard, listTransactions, golden } from "../fixtures/loaders";
+
+const input = TransactionInput.parse(exampleInput);
+const page = await listTransactions(TransactionQuery.parse({ period: "2024" }));
+const result = DashboardResponse.parse({
+  data: await getDashboard({ period: "2025-01" }),
+});
+// F1 can compare its own results for transactions to golden["2025-01"].
+```
+
+From `src/app/(dashboard)/page.js`, use a dynamic import of `../../../tests/fixtures/loaders` inside a development-only branch. From a test in `src/server/auth/` or `src/finance/money/`, use `../../../tests/fixtures/ledger`. Never auto-fallback to fixtures. Treat shared exports as read-only and clone before edits.
+
+- `tests/fixtures/ledger.js` exports accounts, connections, categories, categoryIds, transactions, rules, budgets, exampleInput, merchantVariants and replacement (separate pending and posted snapshots). owners[0] owns the main graph. owners[1] owns otherLedger. Owner IDs stay outside DTOs.
+- `tests/fixtures/loaders.js` exports async listTransactions(query) for arbitrary periods and listBudgets(month). getDashboard(query) and getAnalytics(query) provide recorded unfiltered January 2025 responses only and reject unsupported queries. Use golden for annual 2024 and 2025, January 2025, November 2025 (zero income) and December 2025 (empty). These examples are fixed expectations for later Finance tests.
+- Backend decodes multipart mapping and skipLines as JSON before validation. TransactionQuery accepts digit strings for URL pagination. Use ImportedTransactionPatch for CSV and Plaid. Validate the full effective transaction after applying a patch. Authorization, graph ownership, semantic report checks and safe error text remain consumers' responsibilities. Use success(schema) for JSON data envelopes. A 204 has no envelope.
 
 ## Scalars and periods
 

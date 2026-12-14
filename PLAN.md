@@ -1,16 +1,20 @@
 # Saldo implementation plan
 
-Planning baseline only. [Contracts](CONTRACTS.md) define wire shapes, [Design](DESIGN.md) defines presentation, [Agents](AGENTS.md) assigns ownership and [Tasks](TASKS.md) tracks delivery.
+Foundation implemented. Later phases remain planned. [Contracts](CONTRACTS.md) define wire shapes, [Design](DESIGN.md) defines presentation, [Agents](AGENTS.md) assigns ownership and [Tasks](TASKS.md) tracks delivery.
+
+## Confirmed project decisions
+
+Use CAD and America/Toronto calendar reporting. Authentication will use Supabase email and password. Plaid is Sandbox-only. Production banking is deferred. Use synthetic financial data only for development and tests. Confirm CIBC CSV column formats against a future sample before claiming compatibility.
 
 ## Repository baseline
 
-Clean master at inspection. npm lockfile and installed packages agree on Next 16.5.1, React 19.3.1, Tailwind 4.3.3 with Turbopack, shadcn radix-nova (JS, neutral, Lucide), Geist, next-themes and Motion. Existing starter page, root layout, global CSS, UI primitives, mobile hook, utils and public starter SVGs. Alias @/* points to src/*. Installed TanStack Table 9.3.1, Recharts 3.11.3, Supabase SSR 0.12.7 and JS 2.120.0, Plaid 52.2.0 and react-plaid-link 5.0.0, Papa Parse 5.7.2, date-fns 4.4.0, Zod 4.6.7 and Vitest 5.1.2. ESLint uses Next core web vitals. Scripts cover dev, build, start and lint. Use local Vitest directly until a test script is agreed. Installed TypeScript tooling does not change the JS-only policy.
+Clean master at inspection. npm lockfile and installed packages agree on Next 16.5.1, React 19.3.1, Tailwind 4.3.3 with Turbopack, shadcn radix-nova (JS, neutral, Lucide), Geist, next-themes and Motion. Existing starter page, root layout, global CSS, UI primitives, mobile hook, utils and public starter SVGs. Alias @/* points to src/*. Installed TanStack Table 9.3.1, Recharts 3.11.3, Supabase SSR 0.12.7 and JS 2.120.0, Plaid 52.2.0 and react-plaid-link 5.0.0, Papa Parse 5.7.2, date-fns 4.4.0, Zod 4.6.7 and Vitest 5.1.2. ESLint uses Next core web vitals. Scripts cover dev, build, start, lint, test and test:watch. Vitest uses Node and the @ alias. Vite 8 is its required development peer. Installed TypeScript tooling does not change the JS-only policy.
 
 ## Architecture
 
 One App Router application and one Supabase project per environment. No separate API server, job queue or precomputed rollups for the personal MVP. Server Components call authorized server operations directly. Client islands use same-origin Route Handlers for mutations, Link and interactive requests. Both paths validate with shared contracts and use one Finance implementation. Refresh affected server views after writes. Keep period and non-sensitive filters in URL search params, keep free text local where possible and redact URL queries from logs.
 
-Proposed tree (future changes only)
+Target tree (contracts and foundation tests now present)
 
 ```text
 src/
@@ -82,7 +86,7 @@ All paths under /api. CONTRACTS.md governs inputs, pagination, success and error
 
 **CSV first.** Select owned account and local UTF-8 file. Cap at 5 MiB and 10,000 data rows initially. Offer headerless and mapped CIBC-style debit/credit or signed columns. Preview via Papa Parse on server. Reject ambiguous dates, inconsistent columns, unsupported currency and invalid decimals with line codes. Treat text as inert. Show normalized rows, totals, errors and possible overlaps with existing sources or earlier lines. Require explicit review. Reparse on commit, recheck duplicates and skip choices, reject changed review state with 409 (bind preview to file, mapping and ledger matches via opaque review token). Block unresolved errors. Insert import and accepted lines atomically. Exact file replay returns prior counts without reinsertion. Never silently collapse equal purchases.
 
-**Plaid second.** Sandbox only in development. Enable Transactions for Canadian institutions. Check current CIBC availability and account eligibility in Link before production. Always retain CSV. Backend authorizes and calls Finance adapter for short-lived Link token. Browser passes public token once to exchange. Server encrypts access token immediately, associates Item and eligible accounts, then requests initial sync. Do not silently merge with CSV accounts. Offer explicit account reconciliation before overlapping imports.
+**Plaid second.** Sandbox exclusively for this roadmap. Enable Transactions for Canadian institutions. Check current CIBC availability and account eligibility in Link before production. Always retain CSV. Backend authorizes and calls Finance adapter for short-lived Link token. Browser passes public token once to exchange. Server encrypts access token immediately, associates Item and eligible accounts, then requests initial sync. Do not silently merge with CSV accounts. Offer explicit account reconciliation before overlapping imports.
 
 On manual refresh read saved cursor, page [Transactions Sync](https://plaid.com/docs/api/products/transactions/) through hasMore=false, collect all changes, restart from original cursor on pagination mutation with bounded retries. Apply in one database transaction under Item lock after verifying unchanged starting cursor and active status. Upsert by provider identity, reconcile posted replacements via pendingExternalId before removals, carry edits forward and suppress obsolete rows. Mark removals, then advance cursor and timestamp together. Failed runs leave cursor untouched. Empty first response may require later refresh. Return conflict on concurrent stale attempts. Mark login errors attention, offer Link update and retry. On disconnect revoke Item, erase token, stop sync and retain archived history. Retry failed revocation visibly. Defer automated webhooks.
 
@@ -97,4 +101,4 @@ On manual refresh read saved cursor, page [Transactions Sync](https://plaid.com/
 
 Follow TASKS gates. Freeze schemas and fixtures first. Build mock UI, isolated data layer and pure ledger concurrently. Integrate authenticated manual entry, CSV and dashboard as first usable release. Complete analytics, budgets, rules, recurrence and Sandbox account management for full MVP. Run Vitest unit and contract tests, local database multi-user RLS and rollback checks, Sandbox replay tests, lint, production build and keyboard/mobile/theme smoke tests. Require independent golden totals across every surface.
 
-Later consider scheduled sync with verified webhooks, additional currencies, custom categories, rollover budgets and household sharing. Before live use decide production CIBC coverage, validate actual export variants privately, select managed encryption key provider and retention policy. Toronto calendar, email/password and manual refresh are starting assumptions.
+Later consider scheduled sync with verified webhooks, additional currencies, custom categories, rollover budgets and household sharing. Before live use decide production CIBC coverage, validate actual export variants privately, select managed encryption key provider and retention policy. Manual refresh remains the proposed initial sync trigger.
