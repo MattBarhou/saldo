@@ -7,14 +7,24 @@ G0 is complete on master. G1 is integrated locally on integration/g1. Architect 
 | Gate | Order and exit condition |
 | --- | --- |
 | G0 Contract baseline (complete) | A1 then A2. All agents can consume validated synthetic records and service examples |
-| G1 First vertical slice (live checks open) | After G0 run U1–U2, B1–B2 and F1–F2 in parallel using fixtures or test doubles. Integrate Finance then Backend then UI in A3. Sign in, enter a purchase and verify dashboard and list after reload |
-| G2 Personal release | F3 and U3 follow F2 and U2 respectively. B3 follows G1 and F3, then A4 verifies integration. CSV replay and manual adjustments reconcile across views |
-| G3 Reporting | U4 and F4 can run alongside CSV work. B4 joins after dependencies. A5 verifies reporting and budgets |
-| G4 Sandbox MVP | F5 and U5 can start independently once their dependencies clear. B5 integrates provider and storage. A6 verifies combined release |
+| G1 Core application and manual transactions | U1 → U2, B1 → B2 and F1 → F2 converge at A3. Hosted acceptance remains open |
+| G2 Plaid banking integration | A6 publishes shared contracts first. U5, B5 and F5 build in parallel. A6 integrates and verifies Sandbox, then gates authorized Production |
+| G3 Analytics, budgets and recurring payments | After G2 run U4 and F4, then B4 integration and A5 |
+| G4 Optional CSV imports | After G3 run U3 and F3, then B3 integration and A4. Skipping CSV never blocks banking |
 
 ## G1 evidence and open checks
 
-A1, A2, U1, U2, B1, B2, F1 and F2 are implemented. Checkboxes for these tasks record implementation and local review. A3 wiring is complete. G1 and A3 acceptance remain open until the isolated Supabase checks below pass. No later phase has started.
+A1, A2, U1, U2, B1, B2, F1 and F2 are implemented. Checkboxes for these tasks record implementation and local review. A3 wiring is complete. G1 and A3 acceptance remain open until the isolated Supabase checks below pass. No banking functionality has been implemented. On integration/g1 at 7ef292f the audit found the request-time layout, real operations, authenticated CRUD, paged effective ledger, Finance integration and fixture contracts. All 123 Vitest tests passed. The synthetic development run resolved the prerender error, but the reported live login 500 remains unexplained.
+
+| IDs | Verified locally | Remaining acceptance |
+| --- | --- | --- |
+| A1, A2 | Shared schemas, aliases, synthetic graphs and golden checks | Extend banking contracts under A6 |
+| U1, U2 | Login, protected shell, Accounts, dashboard, table and forms use live interfaces | Check real session transitions and reload under A3 |
+| B1, B2 | SSR auth, owner filters, SQL and mutation routes tested with doubles and embedded PostgreSQL | Hosted Auth, PostgREST, RLS and two-owner denial under A3 |
+| F1, F2 | Exact cents, Toronto dates, normalization, categories, transfer matching and reports | No known fixture discrepancy. Check persisted rows under A3 |
+| A3, G1 | Local integration only | Resolve or rule out login 500 in target project. Verify expiry, logout, history isolation and persisted manual create/edit/delete against known totals |
+
+Financial baseline in CAD cents (income / spending / savings) is 6000000 / 2640000 / 3360000 for 2024, 5000000 / 2200000 / 2800000 for 2025 and 500000 / 210000 / 290000 for January 2025. January rate 5800 bps, previous spending 230000, change -870 bps. Use synthetic records even on the isolated hosted development stack.
 
 - [x] Verified the three feature merges and replaced the preview ledger and Finance stubs. The existing mobile hook now passes lint.
 - [x] Ran Vitest with real Finance and synthetic PostgREST transport, including seven-row response caps, owner isolation, overrides and CRUD. The independent 2024, 2025 and January 2025 totals match.
@@ -29,9 +39,11 @@ Root docs, configuration, package files, src/contracts, tests/fixtures, tests/co
 - [x] A1 (start) Establish JS schemas, JSDoc, safe error codes and Vitest setup. Invalid dates, unsafe cents and undeclared fields fail. Vite 8 added as the missing required Vitest peer.
 - [x] A2 (A1) Publish validated fixture graphs, mock loaders, golden results and request examples. Mock and live consumers can run the same shape checks. Record G0.
 - [ ] A3 (U2, B2, F2) Wiring complete locally. Verify G1 on Supabase including no cross-user data on logout or navigation. Compare exact manual totals against fixtures.
-- [ ] A4 (A3, U3, B3, F3) Exercise G2 with overlapping files, duplicate decisions, refunds and deleted records. Confirm no partial writes or double counts.
-- [ ] A5 (A4, U4, B4, F4) Check G3 across month, year, zero-income and overspent cases. Verify chart data against full ledger beyond one page.
-- [ ] A6 (A5, U5, B5, F5) Run combined lint, Vitest, build, RLS, Sandbox and accessible responsive smoke checks. Inspect client bundles for server imports and logs for leaks using synthetic markers. Document open production gates.
+- [ ] A6 (A1, A2, G1 local integration to start) Publish G2 Zod schemas, JSDoc, schema-validated doubles, safe errors and fixtures from CONTRACTS.md before other agents consume changes. Coordinate provider and worker boundaries.
+  - [ ] Integration (U5, B5, F5 and accepted A3) Verify Link, account balances, full history, capped pages, replay, interruption, duplicate Items, modified/removed rows, pending replacements, hidden rows, overrides and exact dashboard/list reconciliation in Sandbox.
+  - [ ] Release (after integration) Verify RLS and token isolation, key rotation, redacted logs, webhook rejection and retries, concurrent sync/disconnect, revocation, purge, rollback and mobile OAuth return. Require PLAN production checks and explicit authorization before any real connection. Record CIBC outcome separately.
+- [ ] A5 (G2, U4, B4, F4) Verify G3 filters, recurrence and budget boundaries across complete synchronized history.
+- [ ] A4 (G3, U3, B3, F3) If requested, verify G4 file replay, overlap with linked accounts, duplicate review and rollback.
 
 ## Agent 2 · Frontend
 
@@ -39,9 +51,9 @@ src/app excluding api, src/components, src/hooks, src/lib/utils.js and public. U
 
 - [x] U1 (G0) Replace starter with dashboard route group, shell, login, theme and period controls. No duplicate root route. Keyboard navigation, mobile drawer and persisted period work.
 - [x] U2 (U1) Build summary, category and merchant views, recent rows, searchable sortable paged table, details, manual forms and account creation. Validate loading, error, empty, pending, edit, override and delete states against mocks. Bind live at G1.
-- [ ] U3 (U2) Add mapping, preview, issue list, duplicate review and confirmation. Preserve review on recoverable errors. Refresh affected views after commit.
-- [ ] U4 (U2) Add linked analytics filters, accessible charts, category budgets, rule management and recurring indicators. Verify negative spend, zero and over-limit states.
-- [ ] U5 (U1) Add account management, Link launch and update, refresh, disconnect and CSV fallback. Cancellation leaves existing accounts usable. No access token in browser state.
+- [ ] U5 (U2, A6 contracts) Accounts Link connect/update and OAuth return, connected balances, last sync, attention, refresh, revoke and delete flows. Test with doubles then B5. Refresh accounts, lists and reports after commit. No mock fallback.
+- [ ] U4 (G2) Add accessible analytics, filters, category budgets, rule management and recurring indicators. Cover negative spend, zero and over-limit states.
+- [ ] U3 (G3, optional) Add CSV mapping, preview, issues and confirmation. Reuse U5 duplicate review and refresh.
 
 ## Agent 3 · Backend
 
@@ -49,9 +61,9 @@ src/app/api, src/server, src/proxy.js and supabase. Own all endpoints in PLAN.md
 
 - [x] B1 (G0) Create migrations, category seeds, owner constraints and policies. Implement SSR login, refresh and logout. Two-user tests reject foreign reads, writes and references and anonymous access.
 - [x] B2 (B1) Implement account, category, transaction and dashboard operations and routes with the integrated Finance engine. Verify stable pagination, ownership, CRUD, effective overrides and safe errors.
-- [ ] B3 (G1, F3) Implement preview binding, limits, commit transaction, replay handling and duplicate resolution. Concurrent replays insert once. Changed review returns 409.
-- [ ] B4 (B2, F4) Implement analytics, rules and budget routes. Apply rule edits without clobbering overrides. Enforce one budget per owner, category and month.
-- [ ] B5 (B3, F5) Implement token storage, connection management, Link, exchange and sync endpoints. Verify scoped access, atomic cursor updates, stale-run rejection, pending replacements, recovery and revoke failure.
+- [ ] B5 (B2, A6 contracts) Own new migrations, authenticated endpoints, owner validation, encryption, Link attempts, job runner, verified webhooks, atomic writes, cursor, lifecycle, revocation and purge. Start with adapter doubles. Integrate with F5 before sign-off. Test multi-owner isolation, retries, crash recovery and stale worker rejection.
+- [ ] B4 (G2, F4 for integration) Implement analytics, rules and budgets. Reclassify without overwriting overrides. Enforce unique category/month per owner.
+- [ ] B3 (G3, F3 for integration, optional) Bind previews, reject changed reviews and commit accepted CSV rows atomically. Reuse B5 ownership and suppression. Verify concurrent file replay inserts once.
 
 ## Agent 4 · Finance
 
@@ -59,6 +71,12 @@ src/finance including money, ledger, reports, csv, plaid and colocated Vitest su
 
 - [x] F1 (G0) Implement exact cents, calendar windows and summaries. Test safe bounds, year transitions, leap day, refunds across months, negative savings and null ratios.
 - [x] F2 (F1) Implement normalization, precedence, transfer and payment matching, pending exclusions and dashboard projections. Test both payment legs and unmatched purchases. Match golden totals.
-- [ ] F3 (F2) Implement Papa Parse mapping and duplicate suggestions. Test quotes, headers, blank lines, ambiguous dates, debit/credit signs, invalid precision, same-file repeats and legitimate identical purchases.
-- [ ] F4 (F2) Implement analytics, budget progress and recurrence. Test complete buckets, prior year, filters, rule changes, negative spending and progress beyond 100%.
-- [ ] F5 (F2) Implement server-only Plaid adapter with injected fake client then Sandbox. Verify exchange, accounts, sign reversal, non-CAD rejection, pagination restart signal, modifications, removals and safe failure translation.
+- [ ] F5 (F2, A6 contracts) Server-only SDK adapter and pure mapping, CAD checks, balances, precision, provider classification, overlap detection and reconciliation. Test synthetic pages, removals, pagination restart, update mode, inaccessible accounts, partial history and Sandbox.
+- [ ] F4 (G2) Implement analytics, budgets, recurrence and rule changes. Test complete buckets, prior year and zero income.
+- [ ] F3 (G3, optional) Parse mapped CSV via Papa Parse, validate encoding, dates, signs, precision and line issues. Reuse F5 matching and distinguish repeated lines from legitimate purchases.
+
+## Shared work moved forward
+
+F5 takes source-independent duplicate suggestions from F3 in src/finance/ledger/duplicates.js. B5 owns provider idempotency and reuses B2 duplicateDecision, override and tombstone semantics. U5 takes duplicate review controls from U3. A6 supplies overlap fixtures. Exact provider IDs and explicit pending links are authoritative. Equal merchant, date and amount alone never justify silently discarding a row. B3 retains file hashes, review tokens and import transactions. No G2 task needs a CSV parser, file sample, G3 rule editor or budget schema.
+
+A3 hosted checks can run alongside isolated G2 development. Start with the A6 contract handoff, then run F5, B5 and U5 concurrently. Integrate F5 into B5 before switching U5 from isolated doubles to the real routes. G1 acceptance blocks G2 sign-off and Production. Task numbers reflect ownership history, not execution order.

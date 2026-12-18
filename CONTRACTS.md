@@ -44,7 +44,7 @@ The authenticated application never imports fixtures. From a test in `src/server
 - Bps = integer basis points, 10000 = 100%. Round ratios once to nearest basis point, ties away from zero. Undefined ratios are null. Display en-CA CAD with two decimals.
 - Kind = expense | income | refund | transfer | cardPayment. Source = manual | csv | plaid. Status = pending | posted. Keys below with quoted alternatives use exact strings.
 
-## Read models
+## Read models at G1 and planned reporting shapes
 
 ```text
 Account { id:Id, name:string, type:chequing|savings|credit, currency:"CAD",
@@ -78,7 +78,7 @@ Category key and colorKey use DESIGN.md keys. Account mask is last four digits o
 
 ## HTTP
 
-Base `/api`. PLAN.md lists verbs and paths. Single result `{"data":value}`, lists wrap an array, paginated reads wrap Page. Return 200, 201 for creation, 204 with no body for deletion. Input JSON except CSV. Reject unknown keys. No caller-supplied owner, source, sync state or derived totals. Example synthetic exchange follows.
+Base `/api`. PLAN.md lists verbs and paths. Single result `{"data":value}`, lists wrap an array, paginated reads wrap Page. Return 200, 201 for creation, 202 for accepted background work and 204 with no body for completed deletion. G2 exceptions are listed below. Input JSON except CSV. Reject unknown keys. No caller-supplied owner, source, sync state or derived totals. Example synthetic exchange follows.
 
 ```http
 POST /api/transactions
@@ -108,10 +108,66 @@ fields optional, keyed by input path. Codes map to 400 VALIDATION, 401 AUTH_REQU
 - TransactionInput requires accountId, date, merchant (trimmed 1–160), amountCents and kind. Optional categoryId, refundOfId and note (max 500). Manual defaults posted. Expense negative, income and refund positive. Validate refund target as owned expense. Patch accepts a nonempty subset plus optional duplicateDecision (keep | exclude) for flagged pairs. Explicit null clears note, refund link or category override. Imported entries allow only merchant, kind, category, refund link, note and duplicate decision changes.
 - Query requires period for reports and transaction lists. Optional accountId, categoryId. Lists also accept q (merchant or note, max 100), kind, status, sort (date default | merchant | amountCents), direction (desc default | asc), page (1 default), pageSize (25 default, 1–100). Tie-break by ID in same direction.
 - CsvMapping specifies date, description and either signed amount or debit and credit column indices (zero-based), dateFormat (YYYY-MM-DD | MM/DD/YYYY | DD/MM/YYYY), header boolean and positiveMeans (inflow | outflow) for signed amounts. Preview = {rows:[{line, input:TransactionInput, duplicateOfId:Id?, duplicateOfLine:integer?}], issues:[{line,code}]}. Lines are one-based. Backend wraps Preview as {preview, reviewToken} with an opaque string binding the review to owner, account, file, mapping and matches. Commit requires reviewToken and skipLines (integer array). ImportResult = {inserted, skipped} integer counts. SyncResult = {added, modified, removed, syncedAt:Instant} with integer counts.
-- Backend exports async `getDashboard(ctx, query) → Dashboard`, `getAnalytics(ctx, query) → Analytics`, `listTransactions(ctx, query) → Page`, `saveTransaction(ctx, input, id?) → Transaction`, `listBudgets(ctx, month) → Budget[]`, `syncConnection(ctx, id) → SyncResult`. ctx is server-created verified user and scoped database client. Page loaders and routes use the same operations. Isolated fixture loaders supply recorded report shapes without ctx. At G1 the application reads live data only. Recurrence stays false pending F4. Linked refunds inherit the purchase category before query filters, including across years.
+- Backend exports async `getDashboard(ctx, query) → Dashboard`, `getAnalytics(ctx, query) → Analytics`, `listTransactions(ctx, query) → Page`, `saveTransaction(ctx, input, id?) → Transaction`, `listBudgets(ctx, month) → Budget[]`, `enqueueSync(ctx, id) → SyncState`. ctx is server-created verified user and scoped database client. Page loaders and routes use the same operations. Isolated fixture loaders supply recorded report shapes without ctx. At G1 the application reads live data only. Recurrence stays false pending F4. Linked refunds inherit the purchase category before query filters, including across years.
 - Finance exports synchronous `parseCents(decimalText) → Cents`, `normalizeMerchant(raw) → {key,display}`, `categorize(key,rules,providerKey,overrideId,categories) → {categoryId,categorySource}`, `parseCsv(text,mapping,accountId,existing) → Preview`, `findDuplicates(rows,existing) → [{index,duplicateOfId}]`, `detectRecurring(rows) → Id[]`, `identifyTransfers(rows) → [{outId,inId,kind}]`, `summarize(rows,period) → Totals`, `buildDashboard(rows,query) → Dashboard`, `buildAnalytics(rows,query) → Analytics`, `computeBudget({id,month,categoryId,limitCents},rows) → Budget`. Rows are owned, effective Transactions excluding suppressed entries. Supply complete year, prior year and previous period including boundaries for reports. Pure functions take no database client.
-- Finance server-only async adapter accepts injected Plaid client as first argument. `createLinkToken(client,userId,accessToken?) → {linkToken,expiration}`, `exchangeToken(client,publicToken) → {accessToken,itemId}`, `listAccounts(client,accessToken) → [{externalId,name,type,mask,currency}]`, `syncPage(client,accessToken,cursor) → {added,modified,removed,nextCursor,hasMore}`, `removeItem(client,accessToken) → void`. Cursor starts null. Added and modified contain {externalId,externalAccountId,pendingExternalId,date,merchant,amountCents,currency,status,kind,providerKey}, pendingExternalId and providerKey nullable. Removed contains external IDs. Map pagination mutation to internal RESTART_SYNC. Backend handles storage, orchestration and public errors. Never serialize internal results directly.
+## G2 handoff for Plaid
+
+Proposed interfaces only. A6 must first update strict Zod schemas, examples, mocks and tests together. The installed G0 Connection, Account and exchange schemas do not yet include these fields. Preserve existing camelCase fields and G1 reports. All routes below are under /api. Return success(data) envelopes unless 204. Forbid unknown inputs, tokens in URLs, provider IDs or user IDs in public models. All banking responses are private and no-store.
+
+### Public shapes in @/contracts/banking
+
+- Extend Account with balance (Balance or null). Balance = {currentCents:Cents?, availableCents:Cents?, currency:"CAD", fetchedAt:Instant, asOf:Instant?, source:"cached" | "live"}. Local accounts have null balance. Preserve provider balance signs including positive card debt. Never add balances to cash flow. Do not invent an asOf timestamp.
+- Extend Connection.status with disconnecting. Add sync:SyncState, unsupportedAccountCount:Count and retainHistory:boolean. Count is a nonnegative safe integer. SyncState = {phase:"idle" | "queued" | "running" | "failed", history:"unknown" | "waiting" | "initial" | "complete", revision:Count, requestedFrom:Date?, earliestPosted:Date?, lastResult:SyncResult?, issue:BankIssue?}. SyncResult keeps added, modified, removed and syncedAt. requestedFrom is the requested window start. earliestPosted is the earliest received posted date. Neither proves full coverage. Counts represent committed ledger changes once per local identity. lastSyncedAt reflects committed sync, independent of history readiness.
+- BankIssue = "reauth" | "consent" | "unsupported" | "duplicate" | "unavailable" | "revocation" | "review". No upstream text. Keep ErrorResponse codes. Map outages to PROVIDER_ERROR (502), ineligible input to VALIDATION, foreign IDs to NOT_FOUND and conflicts to CONFLICT. B5 adds safe PROVIDER_ERROR message in src/server/http/errors.js before returning it. Only Saldo session expiry returns AUTH_REQUIRED. A bank login issue prompts reconnect.
+- Account and Transaction IDs remain Saldo UUIDs. Source plaid, mask last four only. Keep provider fields immutable under ImportedTransactionPatch. Review suggestions use duplicateOfId and PATCH /transactions/[id] with duplicateDecision keep or exclude. Preserve both until explicitly excluded. Do not expose internal matching keys.
+
+### Endpoint and operation signatures
+
+Each user operation below is async in @/server/operations/banking. ctx comes from verifiedContext. Apply request-origin checks on mutations, rate limits and server ownership checks. Idempotency-Key is a UUID generated for each logical exchange and retained across retries. Bind it and the Link attempt to the authenticated owner and environment.
+
+| HTTP | Input | Operation and result |
+| --- | --- | --- |
+| GET /connections | empty | listConnections(ctx) → Connection[] |
+| GET /accounts | empty | Existing listAccounts(ctx) → Account[] including snapshots |
+| POST /plaid/link-token | {connectionId?:Id, resume?:boolean} | issueLink(ctx,input) → {linkToken:string, expiration:Instant, attemptId:Id, connectionId:Id?}. Empty creates, connectionId updates. Resume alone uses secure attempt cookie |
+| POST /plaid/exchange | {attemptId:Id, publicToken:string} and Idempotency-Key | exchangeLink(ctx,input,key) → Connection, 201 first success or 200 replay. Reject update attempts and mismatched retries |
+| POST /connections/[id]/sync | {} | enqueueSync(ctx,id) → SyncState, 202. Also used after update success |
+| GET /connections/[id]/sync | empty | getSyncState(ctx,id) → SyncState, 200 |
+| DELETE /connections/[id] | {retainHistory:boolean} | disconnect(ctx,id,input) → Connection, 202 until revoked, 200 if already disconnected |
+| DELETE /connections/[id]/history | {confirm:true} | purgeHistory(ctx,id) → void, 204 after confirmed revocation |
+| POST /plaid/webhook | raw bytes and Plaid-Verification | acceptWebhook(bytes,jwt) → void, 204 after durable receipt or verified no-op, 401 invalid signature, 503 temporary failure |
+| POST /internal/banking/run | scheduler bearer only, empty body | runDueJobs() → {processed:Count}, 200. Reject unauthorized requests with 401 |
+
+The last two handlers are machine-only. Verify their distinct credentials before privileged access. User sync returns 202 instead of the preliminary synchronous SyncResponse. The earlier syncConnection(ctx,id) signature is superseded by enqueueSync and getSyncState. The worker alone calls applySync(claim,batch) → SyncResult. Claim = {userId,connectionId,environment,leaseId,generation,revision,cursor}. Never accept a claim from the browser. After exchange or sync, poll GET sync with bounded backoff while active, then refresh accounts, connections, current transaction page and dashboard on revision change. Recheck on focus and navigation after background webhooks. Preserve user filters. React state seeded once in Ledger needs an explicit account refresh.
+
+### Finance boundary
+
+Installed plaid 52.2.0 uses PlaidClient and PlaidEnvironment from plaid, grouped methods, snake_case SDK request/response fields and direct response bodies. No legacy client or Axios data wrapper. Local exports and declarations were inspected without network calls to Plaid. react-plaid-link 5.0.0 declares React 19 support and exports usePlaidLink with receivedRedirectUri. Verify SDK behaviour end to end in Sandbox. No new dependency assumed.
+
+F5 exports the following from @/finance/plaid (server-only index.js). Backend supplies trusted configuration and decrypted tokens just in time. All methods except createClient are async. Use PlaidClient options clientId, secret, environment and maxRetries set to zero for writes. Supply a no-store fetch implementation. The adapter owns SDK invocation and sanitizes thrown errors. B5 owns verification decisions, retries and persistence.
+
+| Function | Installed SDK and internal return |
+| --- | --- |
+| createClient({environment,clientId,secret}) | PlaidClient with explicit Sandbox or Production enum, deadline, no automatic mutation retries |
+| createLinkToken(client,{userId,accessToken?,webhookUrl,redirectUri,daysRequested}) | link.createToken → {linkToken,expiration}. New and update options follow PLAN |
+| exchangeToken(client,publicToken) | item.exchangePublicToken → {accessToken,itemId} |
+| getItem(client,accessToken) | item.get → {itemId,institutionId,issue:BankIssue?} |
+| getInstitution(client,institutionId) | institutions.getById → {name,transactionsSupported:boolean} |
+| listAccounts(client,accessToken,mode="cached") | accounts.get or entitled accounts.getBalance → {accounts:ProviderAccount[],unsupportedIds:string[]} |
+| syncPage(client,accessToken,cursor) | transactions.sync → ProviderPage. Null starting cursor means omit field |
+| getVerificationKey(client,kid) | webhook.getVerificationKey → provider key including expiry. B5 validates before use |
+| removeItem(client,accessToken) | item.remove → void on confirmed success |
+
+ProviderAccount = {externalId:string,name:string,type:AccountType,mask:string?,currency:"CAD",balance:Balance?}. Map checking to chequing, savings to savings and credit card to credit. Never use masks to merge accounts. Keep user labels separate from refreshed provider names.
+
+ProviderPage = {added:ProviderRow[],modified:ProviderRow[],removed:string[],nextCursor:string,hasMore:boolean,history:SyncState.history}. Removed IDs are scoped to the Item. Map unknown, not ready, initial and historical update statuses to unknown, waiting, initial and complete. ProviderRow = {externalId:string,externalAccountId:string,pendingExternalId:string?,date:Date,merchant:string,amountCents:Cents,currency:"CAD",status:Status,kind:Kind,providerKey:CategoryKey?}. Treat provider IDs as opaque strings. Skip only explicitly unsupported account IDs with visible counts. Unknown accounts require account refresh. Unknown currency, invalid precision, unsupported zero amounts or ambiguous identity on an included account require review before commit.
+
+F5 exports pure prepareSync({pages,accounts,existing,categories,rules}) → {upserts:ProviderWrite[],removed:string[],replacements:Replacement[],suggestions:Suggestion[],history,nextCursor} from @/finance/plaid/reconcile. B5 supplies ordered complete pages, ProviderAccount[], owner-scoped existing snapshots {row:Transaction,externalId:string?,suppressed:boolean}[] including tombstones, Category[] and Rule[] (empty before G3). ProviderWrite extends ProviderRow with merchantKey, categoryId and categorySource. Replacement = {pendingId:string,postedId:string}. Suggestion = {externalId:string,duplicateOfId:Id}. B5 passes this result plus the account snapshot to applySync. Resolve external account IDs to owned local IDs in the atomic write. Preserve overrides at write time. F5 also exports findDuplicates(rows,existing) → [{index,duplicateOfId}] from @/finance/ledger/duplicates for G2 and G4.
+
+Use Finance parseCents on exact decimal text. Verify provider numeric decoding is lossless for accepted precision, reject unsafe or ambiguous conversions and never use floating multiplication or rounding to hide precision errors. Invert transaction signs once. Preserve date-only posting dates. Normalize merchant_name with name fallback. Map Plaid personal finance categories to DESIGN keys before categorize. Classify income, refunds, confirmed transfers and card payments explicitly. Unclear credits need review before treating them as income. Respect existing overrides. A6 tests each mapping with synthetic cases.
+
+On TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION raise internal RESTART_SYNC. Translate login failures to reauth, revoked consent to consent and transient errors to unavailable. Never throw raw SDK objects across the boundary.
 
 ## Fixture gate
 
-Architect supplies deterministic synthetic graphs under `tests/fixtures` validated by the same schemas. Frontend uses a development-only loader, never silent fallback on live errors. Include chequing and card, two years across December, leap day, salary, split merchant spellings, pending replacement, linked refund, transfer pair, card payment, duplicate candidate, overridden rule, recurring series, empty month, exceeded budget and zero income. Include a second isolated owner in server tests. Assert exact expected totals independently and run identical shape checks against route responses. No copied statements, real identifiers, SDK tokens or production fixture imports.
+Architect supplies deterministic synthetic graphs under `tests/fixtures` validated by the same schemas. Only isolated development previews and tests use doubles. The authenticated application never falls back to fixtures. Include chequing and card, two years across December, leap day, salary, split merchant spellings, pending replacement, linked refund, transfer pair, card payment, duplicate candidate, overridden rule, recurring series, empty month, exceeded budget and zero income. Include a second isolated owner in server tests. Assert exact expected totals independently and run identical shape checks against route responses. No copied statements, real identifiers, SDK tokens or production fixture imports.
