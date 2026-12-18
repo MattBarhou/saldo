@@ -1,5 +1,6 @@
 "use client";
 import { createContext, useContext, useState, useEffect } from "react";
+import { useBanking } from "@/hooks/use-banking";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { request } from "./api";
@@ -18,6 +19,7 @@ export function useLedger() {
 export function Ledger({ seed, children }) {
   const [accounts, setAccounts] = useState(seed.accounts);
   const [revision, refresh] = useState(0);
+  const banking = useBanking(setAccounts, refresh, !seed.error);
   const [merchant, setMerchant] = useState("");
   useEffect(() => {
     const restore = (e) => {
@@ -45,6 +47,7 @@ export function Ledger({ seed, children }) {
     setAccounts((prev) =>
       id ? prev.map((a) => (a.id === id ? account : a)) : [...prev, account],
     );
+    banking.reload();
     refresh((n) => n + 1);
   }
   async function saveTransaction(input, id) {
@@ -64,6 +67,7 @@ export function Ledger({ seed, children }) {
   return (
     <LedgerContext.Provider
       value={{
+        banking,
         accounts,
         categories: seed.categories,
         revision,
@@ -80,10 +84,10 @@ export function Ledger({ seed, children }) {
 }
 
 /** The URL and mutation revision identify the only result safe to display. */
-export function useResource(path, schema, delay = 0) {
+export function useResource(path, schema, delay = 0, attempt = 0) {
   const { revision } = useLedger();
   const [result, setResult] = useState(null);
-  const key = revision + ":" + path;
+  const key = attempt + ":" + revision + ":" + path;
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();

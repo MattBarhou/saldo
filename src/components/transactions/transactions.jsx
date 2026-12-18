@@ -9,6 +9,7 @@ import { useLedger, useResource } from "./ledger";
 import { Kind, Status } from "@/contracts/common";
 import { labels } from "./format";
 import { AddRecord } from "./editor";
+import { HistoryNotice } from "@/components/accounts/history-notice";
 import { Rows } from "./rows";
 
 export function Transactions() {
@@ -126,6 +127,7 @@ export function Transactions() {
           Reset
         </Button>
       </div>
+      <HistoryNotice period={period} accountId={query.accountId} />
       {!parsed.success ? (
         <div role="alert">Invalid filters. Reset to continue.</div>
       ) : error ? (

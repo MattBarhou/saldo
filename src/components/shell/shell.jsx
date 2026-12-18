@@ -267,7 +267,11 @@ export function Shell({ children, today }) {
               className="mx-auto grid max-w-[1440px] gap-8 px-4 py-6 sm:px-5 md:px-6 xl:p-8"
             >
               <Header
-                title={routes.find(([href]) => href === path)?.[1]}
+                title={
+                  path === "/accounts/oauth"
+                    ? "Return to Accounts"
+                    : routes.find(([href]) => href === path)?.[1]
+                }
                 report={path === "/" || path === "/transactions"}
               />
               {children}
