@@ -115,6 +115,11 @@ export function Rows({ result, query, onSort }) {
                       · {displayDate(row.date)}
                     </span>
                   </span>
+                  {row.duplicateOfId && (
+                    <span className="block text-xs text-(--warning)">
+                      Possible duplicate
+                    </span>
+                  )}
                   {row.status === "pending" && (
                     <span className="block text-xs text-(--warning)">
                       Pending

@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AccountType } from "@/contracts/common";
+import { DuplicateReview } from "./duplicate-review";
 import { TransactionForm } from "./transaction-form";
 import { useLedger } from "./ledger";
 
@@ -112,7 +113,7 @@ export function EditAccount({ account }) {
     </RecordDialog>
   );
 }
-export function AddRecord({ account = false }) {
+export function AddRecord({ account = false, variant, label }) {
   const { accounts } = useLedger();
   account = account || !accounts.some((item) => !item.archived);
   const title = account ? "Add account" : "Add transaction";
@@ -120,9 +121,9 @@ export function AddRecord({ account = false }) {
     <RecordDialog
       title={title}
       trigger={
-        <Button>
+        <Button variant={variant}>
           <Plus />
-          {title}
+          {label ?? title}
         </Button>
       }
     >
@@ -186,6 +187,7 @@ function Details({ row, done }) {
     <>
       <h2 className="wrap-anywhere">{row.merchant}</h2>
       <strong className="text-2xl">{money(row.amountCents)}</strong>
+      {row.duplicateOfId && <DuplicateReview row={row} done={done} />}
       <dl className="divide-y">
         {Object.entries(fields).map(([key, value]) => (
           <div key={key} className="flex justify-between gap-4 py-2">
@@ -230,7 +232,8 @@ export function RowDetails({ row, category, children }) {
             " · " +
             row.status +
             " · " +
-            labels[row.kind]
+            labels[row.kind] +
+            (row.duplicateOfId ? " · Possible duplicate" : "")
           }
         >
           {children}

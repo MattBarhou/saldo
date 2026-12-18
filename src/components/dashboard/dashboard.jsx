@@ -12,6 +12,7 @@ import {
 import { DashboardResponse } from "@/contracts/reports";
 import { Rows } from "@/components/transactions/rows";
 import { AddRecord } from "@/components/transactions/editor";
+import { HistoryNotice } from "@/components/accounts/history-notice";
 import { Summary } from "./summary";
 import { Breakdown } from "./breakdown";
 
@@ -50,6 +51,7 @@ export function Dashboard() {
           {periodName(period)}
           {today.startsWith(period) ? " to date" : ""}
         </p>
+        <HistoryNotice period={period} />
         <Summary report={report} />
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-6 lg:grid-cols-12">
@@ -74,8 +76,11 @@ export function Dashboard() {
           <Rows result={recent} query={{ period }} />
         ) : (
           <p className="py-10 text-center text-sm text-muted-foreground">
-            No transactions in {periodName(period)}. Add a transaction to get
-            started.
+            No transactions in {periodName(period)}.{" "}
+            <Link className="text-primary underline" href="/accounts">
+              Connect a bank
+            </Link>{" "}
+            or add a transaction manually.
           </p>
         )}
       </section>
