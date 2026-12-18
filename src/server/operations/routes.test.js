@@ -1,6 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { createClient } from "@supabase/supabase-js";
 import { ErrorResponse } from "@/contracts/errors";
+import { linkedAccounts, lifecycle } from "../../../tests/fixtures/banking";
 import { GET as list, POST as create } from "@/app/api/transactions/route";
 import {
   GET as detail,
@@ -74,7 +75,53 @@ beforeEach(() => {
   transport.mockReset();
   authenticated = true;
   vi.stubEnv("APP_ORIGIN", origin);
+  vi.stubEnv("PLAID_ENV", undefined);
 });
+
+test("a revision change discards a mixed account snapshot and retries", async () => {
+  vi.stubEnv("PLAID_ENV", "sandbox");
+  const { balance, ...account } = linkedAccounts[0];
+  reply([lifecycle.queued]);
+  reply([account]);
+  reply([]);
+  reply([lifecycle.active]);
+  reply([
+    {
+      ...account,
+      current_cents: balance.currentCents,
+      available_cents: balance.availableCents,
+      fetched_at: balance.fetchedAt,
+      as_of: null,
+      balance_source: "cached",
+    },
+  ]);
+  reply([]);
+  reply([lifecycle.active]);
+  const response = await accountsList(request());
+  expect((await response.json()).data[0].balance).toEqual({
+    ...balance,
+    fetchedAt: new Date(balance.fetchedAt).toISOString(),
+  });
+  expect(url(1).searchParams.get("select")).not.toContain("external_id");
+});
+
+test.each(["keep", "exclude"])(
+  "review a flagged pair with %s and remove the suggestion",
+  async (duplicateDecision) => {
+    const tx = transactions.find((t) => t.source !== "manual");
+    const flagged = { ...row(tx), duplicate_of_id: crypto.randomUUID() };
+    reply(flagged);
+    reply({ ...flagged, duplicate_decision: duplicateDecision });
+    const res = await edit(
+      request("", "PATCH", { duplicateDecision }),
+      params(tx.id),
+    );
+    expect((await res.json()).data.duplicateOfId).toBeNull();
+    expect(JSON.parse(transport.mock.calls[1][1].body).changes).toEqual({
+      duplicateDecision,
+    });
+  },
+);
 
 test("anonymous reads and writes stop before database access", async () => {
   authenticated = false;

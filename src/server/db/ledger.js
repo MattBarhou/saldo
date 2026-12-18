@@ -3,6 +3,7 @@ import { Transaction } from "@/contracts/ledger";
 import { fail } from "@/server/http/errors";
 
 const codes = {
+  PT429: "RATE_LIMITED",
   P0002: "NOT_FOUND",
   PGRST116: "NOT_FOUND",
   23503: "NOT_FOUND",
@@ -21,6 +22,27 @@ export async function result(request) {
   if (error)
     fail(Object.hasOwn(codes, error.code) ? codes[error.code] : "INTERNAL");
   return data;
+}
+
+/** Retry a multi-request ledger read if a bank commit crossed the read window. */
+export async function stableRead(ctx, read) {
+  const env = process.env.PLAID_ENV;
+  if (!env) return read();
+  const revision = async () =>
+    JSON.stringify(
+      (await result(ctx.db.rpc("bank_connections", { env }))).map((c) => [
+        c.id,
+        c.sync.revision,
+      ]),
+    );
+  let before = await revision();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const data = await read();
+    const after = await revision();
+    if (before === after) return data;
+    before = after;
+  }
+  fail("CONFLICT");
 }
 
 export function owned({ db, userId }, table, columns) {
@@ -48,7 +70,7 @@ export async function checkReferences(ctx, { accountId, categoryId }) {
 }
 
 export const transactionColumns =
-  "id,account_id,date,merchant,amount_cents,currency,category_id,kind,status,source,category_source,duplicate_of_id,refund_of_id,note,updated_at";
+  "id,account_id,date,merchant,amount_cents,currency,category_id,kind,status,source,category_source,duplicate_of_id,duplicate_decision,refund_of_id,note,updated_at";
 
 export function transactionDto(row) {
   return Transaction.parse({
@@ -64,7 +86,7 @@ export function transactionDto(row) {
     source: row.source,
     categorySource: row.category_source,
     recurring: false,
-    duplicateOfId: row.duplicate_of_id,
+    duplicateOfId: row.duplicate_decision ? null : row.duplicate_of_id,
     refundOfId: row.refund_of_id,
     note: row.note,
     updatedAt: row.updated_at.replace(/\+00:00$/, "Z"),
