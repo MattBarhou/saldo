@@ -1,6 +1,11 @@
-import { ERROR_STATUS, ErrorResponse } from "@/contracts/errors";
+import {
+  ERROR_STATUS,
+  ErrorResponse,
+  PROVIDER_ERROR_MESSAGE,
+} from "@/contracts/errors";
 
 const messages = {
+  PROVIDER_ERROR: PROVIDER_ERROR_MESSAGE,
   VALIDATION: "Check your input.",
   AUTH_REQUIRED: "Sign in to continue.",
   FORBIDDEN: "Request denied.",
@@ -11,7 +16,7 @@ const messages = {
   INTERNAL: "Unable to complete request.",
 };
 
-class Failure extends Error {}
+export class Failure extends Error {}
 
 export function fail(code) {
   throw new Failure(code);

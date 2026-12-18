@@ -3,9 +3,8 @@ import { EmptyInput, IdParams } from "@/contracts/common";
 import { routeClient, verifiedContext } from "@/server/auth/session";
 import { fail, validate, errorResponse } from "./errors";
 
-async function body(request) {
-  if (!request.body) return {};
-  const limit = 16384;
+export async function rawBody(request, limit = 16384) {
+  if (!request.body) return new Uint8Array();
   if (Number(request.headers.get("content-length")) > limit) fail("TOO_LARGE");
   const reader = request.body.getReader();
   const bytes = new Uint8Array(limit);
@@ -20,18 +19,19 @@ async function body(request) {
     bytes.set(value, length);
     length += value.length;
   }
-  if (!length) return {};
+  return bytes.subarray(0, length);
+}
+
+async function body(request) {
+  const bytes = await rawBody(request);
+  if (!bytes.length) return {};
   if (
     request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==
     "application/json"
   )
     fail("VALIDATION");
   try {
-    return JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(
-        bytes.subarray(0, length),
-      ),
-    );
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
     fail("VALIDATION");
   }
@@ -61,9 +61,10 @@ export function route(
         fail("VALIDATION");
       if (!query) validate(EmptyInput, params);
       const input = read ? params : await body(request);
-      const data = await operation(ctx, input, id);
-      if (status === 204) return new Response(null, { status, headers });
-      return Response.json(schema.parse({ data }), { status, headers });
+      const data = await operation(ctx, input, id, request);
+      const code = typeof status === "function" ? status(data) : status;
+      if (code === 204) return new Response(null, { status: code, headers });
+      return Response.json(schema.parse({ data }), { status: code, headers });
     } catch (error) {
       return errorResponse(error, headers);
     }

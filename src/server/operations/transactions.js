@@ -14,6 +14,7 @@ import {
   collect,
   owned,
   result,
+  stableRead,
   transactionColumns,
   transactionDto,
 } from "@/server/db/ledger";
@@ -103,7 +104,9 @@ export async function listTransactions(ctx, input) {
   const query = validate(TransactionQuery, input);
   const { period, q, sort, direction, page, pageSize } = query;
   const { start, endExclusive } = calendarWindow(period);
-  const rows = await windowRows(ctx, query, start, endExclusive);
+  const rows = await stableRead(ctx, () =>
+    windowRows(ctx, query, start, endExclusive),
+  );
   const matches = rows.filter(
     (row) =>
       row.date.startsWith(period) &&
@@ -136,15 +139,17 @@ export async function getDashboard(ctx, input) {
   const { previousPeriod } = calendarWindow(query.period);
   if (!previousPeriod) fail("VALIDATION");
   const previous = calendarWindow(previousPeriod);
-  const [rows, accounts] = await Promise.all([
-    windowRows(
-      ctx,
-      query,
-      previous.start < year.start ? previous.start : year.start,
-      year.endExclusive,
-    ),
-    listAccounts(ctx),
-  ]);
+  const [rows, accounts] = await stableRead(ctx, () =>
+    Promise.all([
+      windowRows(
+        ctx,
+        query,
+        previous.start < year.start ? previous.start : year.start,
+        year.endExclusive,
+      ),
+      listAccounts(ctx),
+    ]),
+  );
   assertOwnedAccounts(rows, accounts);
   return Dashboard.parse(buildDashboard(rows, query));
 }
