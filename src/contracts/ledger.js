@@ -45,7 +45,8 @@ const manualFields = {
 };
 
 // Partial edits must also be validated after merging with the stored record.
-function validKind({ kind, amountCents, refundOfId }) {
+/** @param {{kind?:z.infer<typeof Kind>, amountCents?:number, refundOfId?:string|null}} fields */
+export function validKind({ kind, amountCents, refundOfId }) {
   if (!kind) return true;
   if (refundOfId && kind !== "refund") return false;
   if (amountCents === undefined) return true;
@@ -96,6 +97,7 @@ export const Transaction = z
 
 const PageNumber = z.int().positive();
 const PageSize = PageNumber.max(100);
+/** @param {z.ZodNumber} schema */
 const queryNumber = (schema) =>
   z.union([schema, z.string().regex(/^\d+$/).transform(Number).pipe(schema)]);
 export const TransactionQuery = Query.extend({

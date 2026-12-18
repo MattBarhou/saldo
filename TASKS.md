@@ -18,7 +18,7 @@ A1, A2, U1, U2, B1, B2, F1 and F2 are implemented. Checkboxes for these tasks re
 
 | IDs | Verified locally | Remaining acceptance |
 | --- | --- | --- |
-| A1, A2 | Shared schemas, aliases, synthetic graphs and golden checks | Extend banking contracts under A6 |
+| A1, A2 | Shared schemas, aliases, synthetic graphs and golden checks | G2 extensions prepared under A6 |
 | U1, U2 | Login, protected shell, Accounts, dashboard, table and forms use live interfaces | Check real session transitions and reload under A3 |
 | B1, B2 | SSR auth, owner filters, SQL and mutation routes tested with doubles and embedded PostgreSQL | Hosted Auth, PostgREST, RLS and two-owner denial under A3 |
 | F1, F2 | Exact cents, Toronto dates, normalization, categories, transfer matching and reports | No known fixture discrepancy. Check persisted rows under A3 |
@@ -39,7 +39,8 @@ Root docs, configuration, package files, src/contracts, tests/fixtures, tests/co
 - [x] A1 (start) Establish JS schemas, JSDoc, safe error codes and Vitest setup. Invalid dates, unsafe cents and undeclared fields fail. Vite 8 added as the missing required Vitest peer.
 - [x] A2 (A1) Publish validated fixture graphs, mock loaders, golden results and request examples. Mock and live consumers can run the same shape checks. Record G0.
 - [ ] A3 (U2, B2, F2) Wiring complete locally. Verify G1 on Supabase including no cross-user data on logout or navigation. Compare exact manual totals against fixtures.
-- [ ] A6 (A1, A2, G1 local integration to start) Publish G2 Zod schemas, JSDoc, schema-validated doubles, safe errors and fixtures from CONTRACTS.md before other agents consume changes. Coordinate provider and worker boundaries.
+- [ ] A6 (A1, A2, G1 local integration to start) Banking integration and release acceptance.
+  - [x] Contract preparation. Public and private Zod schemas, JS service signatures, safe provider errors, sanitized configuration example, synthetic scenarios and test doubles prepared locally. SDK methods checked offline. No provider integration or Production activation.
   - [ ] Integration (U5, B5, F5 and accepted A3) Verify Link, account balances, full history, capped pages, replay, interruption, duplicate Items, modified/removed rows, pending replacements, hidden rows, overrides and exact dashboard/list reconciliation in Sandbox.
   - [ ] Release (after integration) Verify RLS and token isolation, key rotation, redacted logs, webhook rejection and retries, concurrent sync/disconnect, revocation, purge, rollback and mobile OAuth return. Require PLAN production checks and explicit authorization before any real connection. Record CIBC outcome separately.
 - [ ] A5 (G2, U4, B4, F4) Verify G3 filters, recurrence and budget boundaries across complete synchronized history.
@@ -74,6 +75,18 @@ src/finance including money, ledger, reports, csv, plaid and colocated Vitest su
 - [ ] F5 (F2, A6 contracts) Server-only SDK adapter and pure mapping, CAD checks, balances, precision, provider classification, overlap detection and reconciliation. Test synthetic pages, removals, pagination restart, update mode, inaccessible accounts, partial history and Sandbox.
 - [ ] F4 (G2) Implement analytics, budgets, recurrence and rule changes. Test complete buckets, prior year and zero income.
 - [ ] F3 (G3, optional) Parse mapped CSV via Papa Parse, validate encoding, dates, signs, precision and line issues. Reuse F5 matching and distinguish repeated lines from legitimate purchases.
+
+## A6 parallel handoff
+
+Use the [G2 ownership table](AGENTS.md#g2-implementation-boundaries) and [service signatures](CONTRACTS.md#g2-handoff-for-plaid). Start each agent from the same revision containing this entire A6 change, including new files. The starting commit 8509845 alone lacks these files. Uncommitted changes do not transfer to another worktree. Do not copy environments. The Architect alone edits shared contracts, dependencies, test fixtures and configuration. Coordinate changes through a failing example before revising an interface.
+
+| Task | First implementation and imports | Acceptance before integration |
+| --- | --- | --- |
+| F5 | src/finance/plaid/index.js exports the nine ProviderAdapter methods. Implement prepareSync in reconcile.js and findDuplicates in src/finance/ledger/duplicates.js. Consume @/contracts/banking-private, @/contracts/common and @/contracts/ledger | Verify page mapping, CAD precision, sign inversion, original-cursor restart signal, modifications/removals, posted replacements and duplicate suggestions with synthetic pages. Return sanitized AdapterFailure codes. No HTTP handlers, storage or leases |
+| B5 | src/server/operations/banking.js implements BankingOperations. src/server/banking/worker.js and webhook.js implement WorkerOperations. Use adapterDouble in tests, private Claim and SyncBatch, public banking DTOs and @/contracts/errors. Own API routes and the three PLAN migrations | Verify ownership, key separation, exchange replay, raw webhook verification, atomic cursor advancement, interruption recovery and revocation. Add PROVIDER_ERROR_MESSAGE to server error mapping. Never pass private objects through route envelopes |
+| U5 | src/app/(dashboard)/accounts including oauth/page.js, src/components/accounts and existing Ledger consumers. Implement Link create/resume/update, exchange, refresh, status polling, disconnect, retained history deletion and duplicate review with @/contracts/banking, @/contracts/errors and DuplicateDecision from @/contracts/ledger | Use routeExamples in tests only. Verify keyboard, mobile, unavailable balances, stale data, cancel, reconnect and failure states. Refresh accounts, dashboard and transaction pages on revision change. No SDK server imports or production fixture fallback |
+
+Use .env.example for variable names only. Blank credentials and disabled Production are intentional. B5 must enforce environment validation and Production authorization before SDK construction. The template alone does not enforce deployment policy. Tests must never contact a real bank.
 
 ## Shared work moved forward
 

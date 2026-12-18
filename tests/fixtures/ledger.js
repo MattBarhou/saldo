@@ -22,6 +22,8 @@ export const connections = [
     institution: "Sandbox North",
     status: "active",
     lastSyncedAt: "2025-01-31T19:00:00Z",
+    unsupportedAccountCount:0,retainHistory:false,
+    sync:{phase:"idle",history:"complete",revision:1,requestedFrom:null,earliestPosted:null,lastResult:null,issue:null},
   },
 ];
 export const accounts = ["chequing", "savings", "credit"].map(
@@ -32,6 +34,7 @@ export const accounts = ["chequing", "savings", "credit"].map(
     currency: DEFAULT_CURRENCY,
     mask: ["0001", "0002", "0003"][index],
     connectionId: connections[0].id,
+    balance:null,
     archived: false,
   }),
 );

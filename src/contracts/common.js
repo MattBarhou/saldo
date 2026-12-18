@@ -57,10 +57,15 @@ export const LoginInput = z.strictObject({
   password: z.string().min(1),
 });
 
-/** Wrap a resource, page or array schema in the HTTP success envelope. */
+/**
+ * Wrap a resource, page or array schema in the HTTP success envelope.
+ * @template {z.ZodType} T
+ * @param {T} schema
+ */
 export const success = (schema) => z.strictObject({ data: schema });
 export const LoginResponse = success(
   z.strictObject({ authenticated: z.literal(true) }),
 );
+/** @param {object} patch */
 export const hasChanges = (patch) =>
   Object.values(patch).some((value) => value !== undefined);

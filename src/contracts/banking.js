@@ -3,12 +3,29 @@ import {
   Id,
   Name,
   AccountType,
+  Cents,
+  DateOnly,
+  EmptyInput,
+  Source,
   Currency,
   Instant,
   hasChanges,
   success,
 } from "./common";
-import { TransactionInput } from "./ledger";
+import { DuplicateDecision, TransactionInput } from "./ledger";
+import { BankIssue } from "./errors";
+
+export const BankProvider = Source.extract(["plaid"]);
+export const Count = z.int().nonnegative();
+export const BalanceSource = z.enum(["cached", "live"]);
+export const Balance = z.strictObject({
+  currentCents: Cents.nullable(),
+  availableCents: Cents.nullable(),
+  currency: Currency,
+  fetchedAt: Instant,
+  asOf: Instant.nullable(),
+  source: BalanceSource,
+});
 
 export const AccountInput = z.strictObject({ name: Name, type: AccountType });
 export const AccountPatch = z
@@ -25,28 +42,89 @@ export const Account = AccountInput.extend({
     .nullable(),
   connectionId: Id.nullable(),
   archived: z.boolean(),
+  // G1 account projections omit balance. A missing snapshot is never zero.
+  balance: Balance.nullable().default(null),
+}).refine((a) => a.connectionId !== null || a.balance === null, {
+  path: ["balance"],
 });
-export const ConnectionStatus = z.enum(["active", "attention", "disconnected"]);
-export const Connection = z.strictObject({
-  id: Id,
-  institution: Name,
-  status: ConnectionStatus,
-  lastSyncedAt: Instant.nullable(),
-});
-export const LinkTokenInput = z.strictObject({ connectionId: Id.optional() });
-export const ExchangeInput = z.strictObject({ publicToken: Name });
-export const LinkTokenResponse = success(
-  z.strictObject({ linkToken: Name, expiration: Instant }),
-);
-const Count = z.int().nonnegative();
+export const ConnectedAccount = Account.safeExtend({ connectionId: Id });
+export const ConnectionStatus = z.enum([
+  "active",
+  "attention",
+  "disconnecting",
+  "disconnected",
+]);
+export const SyncPhase = z.enum(["idle", "queued", "running", "failed"]);
+export const HistoryStatus = z.enum([
+  "unknown",
+  "waiting",
+  "initial",
+  "complete",
+]);
 export const SyncResult = z.strictObject({
   added: Count,
   modified: Count,
   removed: Count,
   syncedAt: Instant,
 });
-export const SyncResponse = success(SyncResult);
+/** @typedef {z.infer<typeof SyncState>} SyncProgress */
+export const SyncState = z.strictObject({
+  phase: SyncPhase,
+  history: HistoryStatus,
+  revision: Count,
+  requestedFrom: DateOnly.nullable(),
+  earliestPosted: DateOnly.nullable(),
+  lastResult: SyncResult.nullable(),
+  issue: BankIssue.nullable(),
+});
+/** @typedef {z.infer<typeof Connection>} BankConnection */
+export const Connection = z
+  .strictObject({
+    id: Id,
+    institution: Name,
+    status: ConnectionStatus,
+    lastSyncedAt: Instant.nullable(),
+    sync: SyncState,
+    unsupportedAccountCount: Count,
+    retainHistory: z.boolean(),
+  })
+  .refine((c) => c.sync.issue !== "reauth" || c.status === "attention", {
+    path: ["status"],
+  });
+export const ReauthenticationRequired = Connection.safeExtend({
+  status: z.literal("attention"),
+  sync: SyncState.extend({ issue: z.literal("reauth") }),
+});
+export const LinkTokenInput = z.union([
+  z.strictObject({ connectionId: Id.optional() }),
+  z.strictObject({ resume: z.boolean() }),
+]);
+export const IdempotencyKey = Id;
+export const ExchangeInput = z.strictObject({
+  attemptId: Id,
+  publicToken: Name,
+});
+export const LinkToken = z.strictObject({
+  linkToken: Name,
+  expiration: Instant,
+  attemptId: Id,
+  connectionId: Id.nullable(),
+});
+export const LinkTokenResponse = success(LinkToken);
+export const SyncInput = EmptyInput;
+export const SyncResponse = success(SyncState);
+export const DisconnectInput = z.strictObject({ retainHistory: z.boolean() });
+export const DisconnectResponse = success(
+  Connection.safeExtend({
+    status: ConnectionStatus.extract(["disconnecting", "disconnected"]),
+  }),
+);
+export const PurgeHistoryInput = z.strictObject({ confirm: z.literal(true) });
+export const DuplicateReviewInput = z.strictObject({
+  duplicateDecision: DuplicateDecision,
+});
 export const ConnectionResponse = success(Connection);
+export const ExchangeResponse = ConnectionResponse;
 export const ConnectionsResponse = success(Connection.array());
 export const AccountResponse = success(Account);
 export const AccountsResponse = success(Account.array());

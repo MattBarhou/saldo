@@ -11,8 +11,9 @@ Use named exports from the following modules. Zod enums expose their values via 
 | `@/contracts/common` | DEFAULT_CURRENCY, REPORTING_TIMEZONE, DEFAULT_CATEGORIES (key to label), Id, DateOnly, Month, Period, Instant, Cents, Bps, Currency, Kind, Status, Source, AccountType, CategoryKey, CategorySource, Query, IdParams, EmptyInput, LoginInput, LoginResponse, success |
 | `@/contracts/ledger` | Transaction, TransactionInput, TransactionPatch, ImportedTransactionPatch, DuplicateDecision, TransactionQuery, Page, Category, Rule, RuleInput, Budget, BudgetInput, BudgetQuery. Envelopes are TransactionResponse, PageResponse, CategoriesResponse, RuleResponse, RulesResponse, BudgetResponse and BudgetsResponse |
 | `@/contracts/reports` | Totals, Comparison, CategorySpend, MerchantSpend, Point, Dashboard, Analytics, DashboardResponse, AnalyticsResponse |
-| `@/contracts/banking` | Account, AccountInput, AccountPatch, Connection, ConnectionStatus, LinkTokenInput, ExchangeInput, CsvMapping, PreviewInput, CommitInput, Preview, ImportResult, SyncResult. Envelopes are AccountResponse, AccountsResponse, ConnectionResponse, ConnectionsResponse, LinkTokenResponse, PreviewResponse, ImportResponse and SyncResponse |
-| `@/contracts/errors` | ErrorCode, ERROR_STATUS, ErrorResponse |
+| `@/contracts/banking` | Account, ConnectedAccount, AccountInput, AccountPatch, Balance, BalanceSource, BankProvider, Count, Connection, ConnectionStatus, ReauthenticationRequired, LinkTokenInput, LinkToken, ExchangeInput, IdempotencyKey, SyncInput, SyncPhase, HistoryStatus, SyncState, SyncResult, DisconnectInput, PurgeHistoryInput, DuplicateReviewInput. Envelopes are AccountResponse, AccountsResponse, ConnectionResponse, ConnectionsResponse, LinkTokenResponse, ExchangeResponse, SyncResponse and DisconnectResponse. Deferred CSV schemas remain unchanged |
+| `@/contracts/errors` | ErrorCode, ERROR_STATUS, ErrorResponse, BankIssue, BankingErrorResponse, ProviderErrorResponse, PROVIDER_ERROR_MESSAGE |
+| `@/contracts/banking-private` (server only) | BankEnvironment, AdapterFailure, ProviderLink, ProviderExchange, ProviderItem, ProviderInstitution, ProviderAccount, AccountSnapshot, ProviderRow, ProviderPage, ProviderWrite, ExistingRow, PrepareSyncInput, PreparedSync, Replacement, Suggestion, DuplicateMatch, Claim, SyncBatch, WorkerResult |
 
 Example from a test under `tests/contracts/` (adjust relative fixture paths for deeper files).
 
@@ -44,13 +45,14 @@ The authenticated application never imports fixtures. From a test in `src/server
 - Bps = integer basis points, 10000 = 100%. Round ratios once to nearest basis point, ties away from zero. Undefined ratios are null. Display en-CA CAD with two decimals.
 - Kind = expense | income | refund | transfer | cardPayment. Source = manual | csv | plaid. Status = pending | posted. Keys below with quoted alternatives use exact strings.
 
-## Read models at G1 and planned reporting shapes
+## Read models and planned reporting shapes
 
 ```text
 Account { id:Id, name:string, type:chequing|savings|credit, currency:"CAD",
-          mask:string?, connectionId:Id?, archived:boolean }
-Connection { id:Id, institution:string, status:active|attention|disconnected,
-             lastSyncedAt:Instant? }
+          mask:string?, connectionId:Id?, archived:boolean, balance:Balance? }
+Connection { id:Id, institution:string, status:active|attention|disconnecting|disconnected,
+             lastSyncedAt:Instant?, sync:SyncState, unsupportedAccountCount:Count,
+             retainHistory:boolean }
 Category { id:Id, key:string, name:string, colorKey:string }
 Transaction { id:Id, accountId:Id, date:Date, merchant:string, amountCents:Cents,
               currency:"CAD", categoryId:Id, kind:Kind, status:Status, source:Source,
@@ -112,7 +114,24 @@ fields optional, keyed by input path. Codes map to 400 VALIDATION, 401 AUTH_REQU
 - Finance exports synchronous `parseCents(decimalText) → Cents`, `normalizeMerchant(raw) → {key,display}`, `categorize(key,rules,providerKey,overrideId,categories) → {categoryId,categorySource}`, `parseCsv(text,mapping,accountId,existing) → Preview`, `findDuplicates(rows,existing) → [{index,duplicateOfId}]`, `detectRecurring(rows) → Id[]`, `identifyTransfers(rows) → [{outId,inId,kind}]`, `summarize(rows,period) → Totals`, `buildDashboard(rows,query) → Dashboard`, `buildAnalytics(rows,query) → Analytics`, `computeBudget({id,month,categoryId,limitCents},rows) → Budget`. Rows are owned, effective Transactions excluding suppressed entries. Supply complete year, prior year and previous period including boundaries for reports. Pure functions take no database client.
 ## G2 handoff for Plaid
 
-Proposed interfaces only. A6 must first update strict Zod schemas, examples, mocks and tests together. The installed G0 Connection, Account and exchange schemas do not yet include these fields. Preserve existing camelCase fields and G1 reports. All routes below are under /api. Return success(data) envelopes unless 204. Forbid unknown inputs, tokens in URLs, provider IDs or user IDs in public models. All banking responses are private and no-store.
+The A6 schemas, JS types and test examples are implemented. The services and banking routes below remain future work. Preserve existing camelCase fields and G1 reports. All routes below are under /api. Return JSON data envelopes unless 204. Forbid unknown inputs, tokens in URLs, provider IDs or user IDs in public models. All banking responses are private and no-store.
+
+### Using the shared modules
+
+Use the public schemas on both sides of HTTP. Account parsing supplies null when the G1 projection omits balance. ConnectedAccount requires a Saldo connection UUID. ReauthenticationRequired narrows an attention connection with sync.issue equal to reauth. SyncResponse now wraps SyncState, with committed counts inside lastResult. DisconnectResponse accepts disconnecting or disconnected. A successful purge has no body. DuplicateReviewInput validates a decision-only PATCH, while ImportedTransactionPatch also supports other allowed edits.
+
+```js
+import { LinkTokenInput, SyncResponse } from "@/contracts/banking";
+import { BankingErrorResponse } from "@/contracts/errors";
+
+const createInput = LinkTokenInput.parse({});
+const progress = SyncResponse.parse(responseBody).data;
+const failure = BankingErrorResponse.parse(errorBody).error;
+```
+
+In server code import only the required private projections. For editor hints use JSDoc such as `@typedef {import("@/contracts/banking-private").ProviderAdapter} Adapter`. The same module defines Context, BankingOperations, WorkerOperations, PrepareSync and FindDuplicates. These are type references, never runtime service implementations. SyncBatch is {snapshot:AccountSnapshot, changes:PreparedSync}. The input page array must end on its only hasMore=false page. Cursor ancestry, ownership, lease validity, webhook authenticity and lifecycle transitions still require B5 checks. F5 must project allowlisted SDK fields. Never serialize or log private projections, validation inputs or SDK exceptions.
+
+From a colocated test in src/components/accounts, src/server/banking or src/finance/plaid, import `routeExamples` from `../../../tests/fixtures/banking` for fresh public envelopes. The same test-only module exports lifecycle, ownerGraphs, duplicatePair, pages, snapshot, initialInput, changes, claim, unsupported, providerError and webhookReplay. For server tests use `vi.mock("server-only", () => ({}))` and `adapterDouble` from `../../../tests/fixtures/banking-doubles`. Pass pages.incremental for two recorded responses or pages.interrupted for an exhausted sequence. Supply a synthetic signing key in webhook tests. Repeated webhook bodies are unsigned examples, never proof of verification. Neither fixture module may be imported from application code.
 
 ### Public shapes in @/contracts/banking
 
@@ -138,7 +157,7 @@ Each user operation below is async in @/server/operations/banking. ctx comes fro
 | POST /plaid/webhook | raw bytes and Plaid-Verification | acceptWebhook(bytes,jwt) → void, 204 after durable receipt or verified no-op, 401 invalid signature, 503 temporary failure |
 | POST /internal/banking/run | scheduler bearer only, empty body | runDueJobs() → {processed:Count}, 200. Reject unauthorized requests with 401 |
 
-The last two handlers are machine-only. Verify their distinct credentials before privileged access. User sync returns 202 instead of the preliminary synchronous SyncResponse. The earlier syncConnection(ctx,id) signature is superseded by enqueueSync and getSyncState. The worker alone calls applySync(claim,batch) → SyncResult. Claim = {userId,connectionId,environment,leaseId,generation,revision,cursor}. Never accept a claim from the browser. After exchange or sync, poll GET sync with bounded backoff while active, then refresh accounts, connections, current transaction page and dashboard on revision change. Recheck on focus and navigation after background webhooks. Preserve user filters. React state seeded once in Ledger needs an explicit account refresh.
+The last two handlers are machine-only. B5 owns acceptWebhook in @/server/banking/webhook and runDueJobs and applySync in @/server/banking/worker. Verify their distinct credentials before privileged access. The worker alone calls applySync(claim,batch) → SyncResult. Claim = {userId,connectionId,environment,leaseId,generation,revision,cursor}. Never accept a claim from the browser. After exchange or sync, poll GET sync with bounded backoff while active, then refresh accounts, connections, current transaction page and dashboard on revision change. Recheck on focus and navigation after background webhooks. Preserve user filters. React state seeded once in Ledger needs an explicit account refresh.
 
 ### Finance boundary
 
