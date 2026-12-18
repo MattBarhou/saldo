@@ -11,7 +11,7 @@ import { Consent, BankLink } from "./bank-link";
 export function Accounts() {
   const {
     accounts,
-    banking: { banks, error, reload, checking },
+    banking: { banks, error, reload, checking, environment },
   } = useLedger();
   const [link, setLink] = useState(null);
   const [notice, setNotice] = useState("");
@@ -48,7 +48,9 @@ export function Accounts() {
   }
   const actions = (
     <div className="flex flex-wrap justify-center gap-2">
-      <Consent start={start} busy={!!link || !banks || !!error} />
+      {environment && (
+        <Consent start={start} busy={!!link || !banks || !!error} />
+      )}
       <AddRecord
         account
         variant="outline"
@@ -61,7 +63,7 @@ export function Accounts() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <p className="text-sm text-muted-foreground">
           Bank accounts · CAD{" "}
-          {process.env.NODE_ENV !== "production" && (
+          {environment === "sandbox" && (
             <strong className="ml-2 rounded-full bg-accent px-3 py-1 text-accent-foreground">
               Sandbox
             </strong>
@@ -75,7 +77,11 @@ export function Accounts() {
           {notice}
         </p>
       )}
-      {error ? (
+      {!environment ? (
+        <p role="status">
+          Bank connections unavailable. Saved balances may be out of date.
+        </p>
+      ) : error ? (
         <div
           role="alert"
           className="panel flex flex-wrap items-center justify-between gap-3 text-sm"

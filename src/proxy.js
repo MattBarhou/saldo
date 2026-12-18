@@ -29,6 +29,8 @@ export async function proxy(request) {
     response.cookies.set(name, value, options);
   headers.forEach((value, key) => response.headers.set(key, value));
   response.headers.set("Cache-Control", "private, no-store");
+  if (request.nextUrl.pathname === "/accounts/oauth")
+    response.headers.set("Referrer-Policy", "no-referrer");
   return response;
 }
 

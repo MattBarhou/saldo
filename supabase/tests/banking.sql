@@ -1,5 +1,16 @@
 -- Synthetic, transactional acceptance. Requires migrated isolated postgres.
 begin;
+do $$
+declare actor text;
+begin
+  foreach actor in array array['anon','authenticated'] loop
+    if has_schema_privilege(actor,'private','usage') or exists(
+      select from pg_proc where pronamespace='public'::regnamespace
+        and proname in ('bank_action','bank_job','bank_link','bank_claim','bank_apply','bank_webhook')
+        and has_function_privilege(actor,oid,'execute')
+    ) then raise exception 'banking privileges leaked'; end if;
+  end loop;
+end $$;
 insert into auth.users(id) values ('10000000-0000-4000-8000-000000000001'),('10000000-0000-4000-8000-000000000002');
 set local role anon;
 do $$ begin
@@ -23,6 +34,7 @@ declare
   u uuid:='10000000-0000-4000-8000-000000000001';
   other_owner uuid:='10000000-0000-4000-8000-000000000002';
   cid uuid:=gen_random_uuid();
+  new_account uuid:=gen_random_uuid();
   env text:='sandbox';
   p jsonb:=jsonb_build_object('attemptId',gen_random_uuid(),'key',gen_random_uuid(),
     'expiration',now()+interval '10 minutes','digest','sample','itemId','example',
@@ -63,6 +75,9 @@ begin
   begin perform public.bank_job(stale,'renew'); raise exception 'stale worker';
   exception when serialization_failure then null; end;
   perform public.bank_job(q,'renew');
+  if not (public.bank_job(q,'read')->'accountIds' @>
+    jsonb_build_array(jsonb_build_object('externalId','checking','id',acct)))
+    then raise exception 'missing first sync identity'; end if;
   perform public.bank_webhook(env,'example',repeat('a',64),'sync');
   perform public.bank_webhook(env,'example',repeat('a',64),'sync');
   if (select generation from private.bank_jobs where connection_id=cid)<>2 then raise exception 'webhook replay'; end if;
@@ -81,6 +96,26 @@ begin
   r:=public.bank_apply(q,b);
   if r->>'added'<>'1' then raise exception 'initial count'; end if;
   select id into strict tid from public.transactions where user_id=u and source='plaid';
+  -- Roll this branch back to exercise exclusion against the same initial pair below.
+  begin
+    perform public.save_transaction(jsonb_build_object('duplicateDecision','keep','categoryId',
+      (select id from public.categories where user_id=u and key='health')),tid,null);
+    q:=public.bank_claim(env)->'claim';
+    if exists(select from jsonb_array_elements(public.bank_job(q,'read')->'existing') x
+      where x->>'externalId'='pending' and x->'row'->>'categorySource'='override')
+      then raise exception 'override leaked into provider baseline'; end if;
+    b:=jsonb_set(b,'{snapshot,accounts,1}',(snap->'accounts'->0)||'{"externalId":"new"}');
+    b:=b||jsonb_build_object('newAccounts',jsonb_build_array(jsonb_build_object('externalId','new','id',new_account)));
+    perform public.bank_apply(q,b);
+    if not exists(select from public.accounts where connection_id=cid and external_id='new' and id=new_account)
+      then raise exception 'new account mapping'; end if;
+    if not exists(select from public.effective_transactions where id=tid and duplicate_of_id is null
+      and visible and duplicate_decision='keep' and category_source='override') then raise exception 'keep lost'; end if;
+    perform public.save_transaction('{"categoryId":null}',tid,null);
+    if not exists(select from public.effective_transactions where id=tid and category_source='provider')
+      then raise exception 'override did not clear'; end if;
+    raise sqlstate 'PT001';
+  exception when sqlstate 'PT001' then null; end;
   perform public.save_transaction('{"duplicateDecision":"exclude","merchant":"Mine"}',tid,'mine');
   q:=public.bank_claim(env)->'claim';
   if q->>'cursor' is distinct from 'first' or jsonb_array_length(public.bank_job(q,'read')->'existing')<>2

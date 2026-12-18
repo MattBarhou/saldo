@@ -7,10 +7,7 @@ import { normalizeMerchant } from "@/finance/ledger/merchants";
 import { fail } from "@/finance/plaid/failures";
 
 function cents(value) {
-  // Numeric inputs are possible with injected SDK doubles. Real HTTP responses
-  // use exact decimal text, including near the safe-integer boundary.
-  if (typeof value === "number" && Math.abs(value) < 2 ** 46)
-    value = String(value);
+  // Reject SDK changes that bypass the decimal-preserving transport.
   if (typeof value !== "string" || value.length > 32) fail();
   return parseCents(value);
 }

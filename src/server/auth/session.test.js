@@ -82,6 +82,15 @@ test("signed-in login visits redirect home without caching the redirect", async 
   expect(response.headers.get("cache-control")).toContain("no-store");
 });
 
+test("OAuth return suppresses referrers even on a login redirect", async () => {
+  auth.getUser.mockResolvedValueOnce({ data: { user: null } });
+  const res = await proxy(
+    new NextRequest(origin + "/accounts/oauth?oauth_state_id=synthetic"),
+  );
+  expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+  expect(res.headers.get("location")).toBe(origin + "/login");
+});
+
 test("auth throttling limits repeated attempts before the SDK", async () => {
   auth.signInWithPassword.mockResolvedValue({ error: { status: 400 } });
   const input = { email: "sample@example.invalid", password: "synthetic" };

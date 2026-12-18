@@ -1,5 +1,16 @@
 grant select(current_cents,available_cents,fetched_at,as_of,balance_source) on public.accounts to authenticated;
 
+-- A kept pair is resolved even for direct reads of the invoker view.
+-- The decision survives provider updates and prevents future suggestions.
+create function private.resolve_kept_pair() returns trigger language plpgsql set search_path='' as $$
+begin
+  if new.duplicate_decision='keep' then new.duplicate_of_id:=null; end if;
+  return new;
+end $$;
+create trigger resolve_kept_pair before update of duplicate_decision on public.transactions
+  for each row execute function private.resolve_kept_pair();
+update public.transactions set duplicate_of_id=null where duplicate_decision='keep' and duplicate_of_id is not null;
+
 create function private.instant(ts timestamptz) returns text language sql stable set search_path='' as $$
   select to_char(ts at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 $$;
@@ -29,7 +40,7 @@ begin
   if n>cap then raise sqlstate 'PT429'; end if;
 end $$;
 
-create function private.snap(owner_id uuid, target uuid, snapshot jsonb) returns void
+create function private.snap(owner_id uuid, target uuid, snapshot jsonb, new_accounts jsonb default '[]') returns void
 language plpgsql set search_path='' as $$
 declare a jsonb; b jsonb;
 begin
@@ -40,9 +51,11 @@ begin
     then raise check_violation; end if;
   for a in select * from jsonb_array_elements(snapshot->'accounts') loop
     b:=a->'balance';
-    insert into public.accounts(user_id,connection_id,external_id,name,provider_name,type,mask,currency,
+    insert into public.accounts(id,user_id,connection_id,external_id,name,provider_name,type,mask,currency,
       current_cents,available_cents,fetched_at,as_of,balance_source)
-    values(owner_id,target,a->>'externalId',a->>'name',a->>'name',a->>'type',a->>'mask',a->>'currency',
+    values(coalesce((select (n->>'id')::uuid from jsonb_array_elements(new_accounts) n
+      where n->>'externalId'=a->>'externalId'),gen_random_uuid()),
+      owner_id,target,a->>'externalId',a->>'name',a->>'name',a->>'type',a->>'mask',a->>'currency',
       (b->>'currentCents')::bigint,(b->>'availableCents')::bigint,(b->>'fetchedAt')::timestamptz,
       (b->>'asOf')::timestamptz,b->>'source')
     on conflict(user_id,connection_id,external_id) do update set
@@ -66,7 +79,7 @@ declare
   c public.connections;
   token jsonb;
 begin
-  if env='production' and op in ('start','reserve','resume','save') and not exists
+  if env='production' and op in ('start','reserve','resume','save','activate') and not exists
     (select from private.bank_approvals where user_id=owner_id) then raise insufficient_privilege; end if;
   if op='start' or op='save' then
     if op='start' then perform private.throttle(owner_id,'link',6); end if;
@@ -271,9 +284,10 @@ begin
     select jsonb_agg(jsonb_build_object('externalId',case when a.connection_id=c.id then t.external_id end,
       'suppressed',e.id is null or not e.visible,'row',jsonb_build_object(
       'id',t.id,'accountId',t.account_id,'date',t.date,'merchant',coalesce(e.merchant,o.merchant,t.merchant),
-      'amountCents',t.amount_cents,'currency',t.currency,'categoryId',coalesce(e.category_id,o.category_id,t.category_id),
+      -- Keep the provider baseline independent of editable overrides and refund projections.
+      'amountCents',t.amount_cents,'currency',t.currency,'categoryId',t.category_id,
       'kind',coalesce(o.kind,t.kind),'status',t.status,'source',t.source,'recurring',false,
-      'categorySource',coalesce(e.category_source,case when o.category_id is not null then 'override' else t.category_source end),
+      'categorySource',t.category_source,
       'duplicateOfId',case when t.duplicate_decision is null then t.duplicate_of_id end,
       'refundOfId',case when o.clear_refund then null else coalesce(o.refund_of_id,t.refund_of_id) end,
       'note',t.note,'updatedAt',private.instant(greatest(t.updated_at,o.updated_at)))) order by t.id)
@@ -281,7 +295,9 @@ begin
     left join public.effective_transactions e on (e.user_id,e.id)=(t.user_id,t.id)
     left join public.transaction_overrides o on (o.user_id,o.transaction_id)=(t.user_id,t.id)
     where t.user_id=c.user_id;
-    return jsonb_build_object('existing',coalesce(rows_json,'[]'),'categories',(
+    return jsonb_build_object('existing',coalesce(rows_json,'[]'),'accountIds',coalesce((
+      select jsonb_agg(jsonb_build_object('externalId',external_id,'id',id))
+        from public.accounts where user_id=c.user_id and connection_id=c.id),'[]'),'categories',(
       select jsonb_agg(jsonb_build_object('id',id,'key',key,'name',name,'colorKey',color_key))
         from public.categories where user_id=c.user_id));
   elsif op='fail' then
@@ -337,7 +353,9 @@ begin
   if c.status not in ('active','attention') or changes->>'nextCursor' is null
     or exists(select from jsonb_array_elements(changes->'upserts') u group by u->>'externalId' having count(*)>1)
     then raise check_violation; end if;
-  perform private.snap(c.user_id,c.id,batch->'snapshot');
+  if c.environment='production' and not exists(select from private.bank_approvals where user_id=c.user_id)
+    then raise insufficient_privilege; end if;
+  perform private.snap(c.user_id,c.id,batch->'snapshot',batch->'newAccounts');
   -- Retire pending aliases before removals. Never infer identity from an amount or label.
   for r in select * from jsonb_array_elements(changes->'upserts') loop
     ext:=r->>'externalId';

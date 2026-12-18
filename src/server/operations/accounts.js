@@ -4,10 +4,11 @@ import { EmptyInput, Id } from "@/contracts/common";
 import { Category } from "@/contracts/ledger";
 import { owned, collect, result, stableRead } from "@/server/db/ledger";
 import { validate } from "@/server/http/errors";
+import { bankingEnvironment } from "@/server/banking/configuration";
 
 function columns() {
   const base = "id,name,type,currency,mask,connectionId:connection_id,archived";
-  return process.env.PLAID_ENV
+  return bankingEnvironment()
     ? base + ",current_cents,available_cents,fetched_at,as_of,balance_source"
     : base;
 }

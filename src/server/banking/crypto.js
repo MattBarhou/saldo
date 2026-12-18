@@ -23,7 +23,14 @@ function decode(value, length) {
 /** Require canonical padded base64, independent 256-bit keys and an explicit writer version. */
 export function keyRing(serialized, version) {
   const entries = JSON.parse(serialized);
-  if (!entries || typeof entries !== "object" || Array.isArray(entries))
+  // Valid version labels and Base64 values contain no colons. Detect duplicate
+  // JSON members before accepting JSON.parse's last-writer-wins result.
+  if (
+    !entries ||
+    typeof entries !== "object" ||
+    Array.isArray(entries) ||
+    serialized.split(":").length !== Object.keys(entries).length + 1
+  )
     throw new Error("Invalid keys");
   const keys = new Map();
   for (const [id, key] of Object.entries(entries)) {

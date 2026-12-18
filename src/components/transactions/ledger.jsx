@@ -19,7 +19,7 @@ export function useLedger() {
 export function Ledger({ seed, children }) {
   const [accounts, setAccounts] = useState(seed.accounts);
   const [revision, refresh] = useState(0);
-  const banking = useBanking(setAccounts, refresh, !seed.error);
+  const banking = useBanking(setAccounts, refresh, !!seed.bankingEnvironment);
   const [merchant, setMerchant] = useState("");
   useEffect(() => {
     const restore = (e) => {
@@ -67,7 +67,7 @@ export function Ledger({ seed, children }) {
   return (
     <LedgerContext.Provider
       value={{
-        banking,
+        banking: { ...banking, environment: seed.bankingEnvironment },
         accounts,
         categories: seed.categories,
         revision,

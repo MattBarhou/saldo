@@ -9,6 +9,7 @@ import {
   AdapterFailure,
 } from "@/contracts/banking-private";
 import { SyncResult } from "@/contracts/banking";
+import { findDuplicates } from "@/finance/ledger/duplicates";
 import { bankingRuntime } from "./runtime";
 import { snapshotFor } from "./snapshot";
 import { identity, seal, unseal } from "./crypto";
@@ -51,6 +52,45 @@ async function collectPages(adapter, client, token, start, renew) {
   }
 }
 
+// Reconcile against the actual Item account map, even on the first import.
+// Reserve UUIDs in memory only. The same transaction creates new accounts and rows.
+function resolveDuplicates(changes, input, accountIds) {
+  const ids = new Map(accountIds.map(({ externalId, id }) => [externalId, id]));
+  const newAccounts = [];
+  for (const { externalId } of input.accounts) {
+    if (ids.has(externalId)) continue;
+    const id = crypto.randomUUID();
+    newAccounts.push({ externalId, id });
+    ids.set(externalId, id);
+  }
+  const known = new Set(
+    input.existing.map((e) => e.externalId).filter(Boolean),
+  );
+  const touched = new Set([
+    ...changes.removed,
+    ...changes.upserts.map((r) => r.externalId),
+    ...changes.replacements.map((r) => r.pendingId),
+  ]);
+  const fresh = changes.upserts.filter(
+    (r) => !known.has(r.externalId) && !known.has(r.pendingExternalId),
+  );
+  changes.suggestions = findDuplicates(
+    fresh.map(({ externalAccountId, date, merchant, amountCents }) => ({
+      accountId: ids.get(externalAccountId),
+      date,
+      merchant,
+      amountCents,
+    })),
+    input.existing
+      .filter((e) => !e.suppressed && !touched.has(e.externalId))
+      .map((e) => e.row),
+  ).map(({ index, duplicateOfId }) => ({
+    externalId: fresh[index].externalId,
+    duplicateOfId,
+  }));
+  return newAccounts;
+}
+
 async function synchronize(bank, record, q, token, renew) {
   const { adapter, client, prepareSync } = bank.provider();
   const item = ProviderItem.parse(await adapter.getItem(client, token));
@@ -83,7 +123,10 @@ async function synchronize(bank, record, q, token, renew) {
     page.added = page.added.filter(supported);
     page.modified = page.modified.filter(supported);
   }
-  const { existing, categories } = await bank.rpc("job", { q, op: "read" });
+  const { existing, categories, accountIds } = await bank.rpc("job", {
+    q,
+    op: "read",
+  });
   const input = PrepareSyncInput.parse({
     pages,
     accounts: snapshot.accounts,
@@ -97,8 +140,9 @@ async function synchronize(bank, record, q, token, renew) {
     changes.history !== pages.at(-1).history
   )
     throw new Error("review");
+  const newAccounts = resolveDuplicates(changes, input, accountIds);
   await renew();
-  return applySync(q, { snapshot, changes }, bank);
+  return applySync(q, { snapshot, changes, newAccounts }, bank);
 }
 
 async function processClaim(bank, record) {

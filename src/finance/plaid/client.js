@@ -47,6 +47,8 @@ function transport(origin) {
 
 /** Construct only after B5 has authorized the deployment, owner and Item. */
 export function createClient(options) {
+  if (JSON.parse("1.00", (_, value, context) => context?.source) !== "1.00")
+    fail("unavailable");
   const result = configuration.safeParse(options);
   if (!result.success) fail("unavailable");
   const { environment, clientId, secret } = result.data;
@@ -58,7 +60,7 @@ export function createClient(options) {
     (process.env.NODE_ENV !== "production" ||
       process.env.PLAID_PRODUCTION_ENABLED !== "true" ||
       process.env.PLAID_ENV !== "production" ||
-      (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== "production"))
+      process.env.VERCEL_ENV !== "production")
   )
     fail("unavailable");
   const origin = production

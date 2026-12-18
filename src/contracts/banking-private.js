@@ -112,6 +112,10 @@ export const Claim = z.strictObject({
 export const SyncBatch = z.strictObject({
   snapshot: AccountSnapshot,
   changes: PreparedSync,
+  newAccounts: z
+    .strictObject({ externalId: ExternalId, id: Id })
+    .array()
+    .optional(),
 });
 export const WorkerResult = z.strictObject({ processed: Count });
 
@@ -129,7 +133,8 @@ export const WorkerResult = z.strictObject({ processed: Count });
  * @property {(client:Client,kid:string)=>Promise<import("plaid").Plaid.JwkPublicKey>} getVerificationKey
  * @property {(client:Client,accessToken:string)=>Promise<void>} removeItem
  * @typedef {(input:z.infer<typeof PrepareSyncInput>)=>z.infer<typeof PreparedSync>} PrepareSync
- * @typedef {(rows:z.infer<typeof Transaction>[],existing:z.infer<typeof Transaction>[])=>z.infer<typeof DuplicateMatch>[]} FindDuplicates
+ * @typedef {Pick<z.infer<typeof Transaction>, "accountId"|"date"|"merchant"|"amountCents">} DuplicateCandidate
+ * @typedef {(rows:(DuplicateCandidate|z.infer<typeof Transaction>)[],existing:z.infer<typeof Transaction>[])=>z.infer<typeof DuplicateMatch>[]} FindDuplicates
  */
 
 /**

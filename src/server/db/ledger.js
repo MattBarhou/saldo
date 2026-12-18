@@ -1,6 +1,7 @@
 import "server-only";
 import { Transaction } from "@/contracts/ledger";
 import { fail } from "@/server/http/errors";
+import { bankingEnvironment } from "@/server/banking/configuration";
 
 const codes = {
   PT429: "RATE_LIMITED",
@@ -26,7 +27,7 @@ export async function result(request) {
 
 /** Retry a multi-request ledger read if a bank commit crossed the read window. */
 export async function stableRead(ctx, read) {
-  const env = process.env.PLAID_ENV;
+  const env = bankingEnvironment();
   if (!env) return read();
   const revision = async () =>
     JSON.stringify(

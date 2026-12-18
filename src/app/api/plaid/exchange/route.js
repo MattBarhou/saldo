@@ -8,3 +8,4 @@ export const POST = route(
   ExchangeResponse,
   { status: exchangeStatus },
 );
+export const maxDuration = 240;

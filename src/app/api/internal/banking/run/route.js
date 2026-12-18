@@ -1,9 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
-import { workerSecret } from "@/server/banking/runtime";
+import { workerSecret } from "@/server/banking/configuration";
 import { runDueJobs } from "@/server/banking/worker";
 import { sha256 } from "@/server/banking/crypto";
 import { rawBody } from "@/server/http/route";
 import { Failure } from "@/server/http/errors";
+
+export const maxDuration = 240;
 
 export async function POST(request) {
   const headers = { "Cache-Control": "private, no-store" };

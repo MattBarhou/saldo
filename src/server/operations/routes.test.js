@@ -1,3 +1,4 @@
+import { sandboxSettings } from "../../../tests/fixtures/banking-settings";
 import { beforeEach, expect, test, vi } from "vitest";
 import { createClient } from "@supabase/supabase-js";
 import { ErrorResponse } from "@/contracts/errors";
@@ -79,7 +80,8 @@ beforeEach(() => {
 });
 
 test("a revision change discards a mixed account snapshot and retries", async () => {
-  vi.stubEnv("PLAID_ENV", "sandbox");
+  for (const [key, value] of Object.entries(sandboxSettings(origin)))
+    vi.stubEnv(key, value);
   const { balance, ...account } = linkedAccounts[0];
   reply([lifecycle.queued]);
   reply([account]);

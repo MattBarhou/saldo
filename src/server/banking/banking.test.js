@@ -9,7 +9,7 @@ import {
   initialInput,
   lifecycle,
 } from "../../../tests/fixtures/banking";
-import { configuration } from "./runtime";
+import { configuration } from "./configuration";
 import { runDueJobs } from "./worker";
 import { identity, keyRing, seal, sha256, unseal } from "./crypto";
 import { acceptWebhook, InvalidWebhook } from "./webhook";
@@ -44,6 +44,8 @@ test("AEAD verifies tag, ciphertext, version and every binding field across rota
   );
   expect(() => keyRing('{"v":"short"}', "v")).toThrow();
   expect(() => keyRing(keyData, "missing")).toThrow();
+  const { old: first, new: second } = JSON.parse(keyData);
+  expect(() => keyRing(`{"v":"${first}","v":"${second}"}`, "v")).toThrow();
 });
 
 test("reject incomplete, mismatched, preview and disabled production configuration", () => {
@@ -120,6 +122,7 @@ function work(sequence = pages.incremental, revoke = false) {
     if (op === "read")
       return {
         existing: initialInput.existing,
+        accountIds: [],
         categories: initialInput.categories,
       };
     if (name === "apply") return lifecycle.active.sync.lastResult;

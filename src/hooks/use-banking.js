@@ -87,9 +87,23 @@ export function useBanking(setAccounts, refresh, enabled) {
     recheck((n) => n + 1);
   }, []);
   useEffect(() => {
+    if (!enabled || path === "/accounts/oauth") return;
     window.addEventListener("focus", reload);
     return () => window.removeEventListener("focus", reload);
-  }, [reload]);
+  }, [reload, enabled, path]);
+  // Webhooks and historical imports can finish after active polling stops.
+  useEffect(() => {
+    if (!enabled || path === "/accounts/oauth" || state.checking || state.error)
+      return;
+    const banks = state.banks;
+    if (
+      !banks?.some((b) => b.status === "active") ||
+      banks.some((b) => b.status === "disconnecting" || syncing(b.sync))
+    )
+      return;
+    const timer = setTimeout(reload, 60000);
+    return () => clearTimeout(timer);
+  }, [state, enabled, path, reload]);
   useEffect(() => {
     if (!enabled || path === "/accounts/oauth") return;
     return watchBanks({
